@@ -60,6 +60,37 @@
     shade.querySelector('h2').textContent = 'Could not save this conversation';
     setStatus('Error: ' + String((err && err.message) || err));
     shade.querySelector('button').textContent = 'Close';
+    if (err && err.details) {
+      // Page structure only (no chat text), so a layout change can be fixed quickly.
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.textContent = 'Copy details';
+      copy.style.marginLeft = '8px';
+      copy.addEventListener('click', async () => {
+        const text = `ChatGPT Chat Saver ${chrome.runtime.getManifest().version}\n${navigator.userAgent}\n${err.details}`;
+        try {
+          await navigator.clipboard.writeText(text);
+          copy.textContent = 'Copied ✓';
+        } catch {
+          console.log(text);
+          copy.textContent = 'See console';
+        }
+      });
+      shade.querySelector('.card').appendChild(copy);
+    }
+  }
+
+  // Images the extension could not download (e.g. uploads that need your ChatGPT session) are fetched from
+  // the page itself, where same-site requests carry your normal login.
+  async function fetchMissingImages(urls, images) {
+    const missing = urls.filter((u) => !images[u] && new URL(u, location.href).origin === location.origin);
+    await Promise.all(missing.map(async (u) => {
+      try {
+        const res = await fetch(u, { credentials: 'include' });
+        const blob = await res.blob();
+        if (res.ok && blob.type.startsWith('image/')) images[u] = await blobToDataURL(blob);
+      } catch {}
+    }));
   }
 
   let leaving = false;
@@ -102,15 +133,17 @@
   /* ------------------------------------------------------------------ run */
   (async () => {
     try {
-      const data = await captureChatGPTShare({ quiz: true, progress: setStatus });
+      // Quiz progress goes to the progress card until the editor is up, then to the editor's quiz pill.
+      let toFrame = null;
+      const progress = (t) => (toFrame ? toFrame({ csQuizProgress: t.replace('Recording quizzes…', 'Recording quizzes:') }) : setStatus(t));
+      const editorP = chrome.runtime.sendMessage({ type: 'editor' }); // load the editor while capturing
+      const data = await captureChatGPTShare({ quiz: true, deferQuizzes: true, progress });
       setStatus(`Downloading ${data.imageUrls.length} image${data.imageUrls.length === 1 ? '' : 's'} for offline use…`);
-      const [{ images = {} } = {}, editor] = await Promise.all([
-        chrome.runtime.sendMessage({ type: 'images', urls: data.imageUrls }),
-        chrome.runtime.sendMessage({ type: 'editor' }),
-      ]);
+      const [{ images = {} } = {}, editor] = await Promise.all([chrome.runtime.sendMessage({ type: 'images', urls: data.imageUrls }), editorP]);
+      await fetchMissingImages(data.imageUrls, images);
       if (!editor || !editor.js) throw new Error('Extension files are missing (run npm run build:ext and reload the extension).');
       setStatus('Opening the editor…');
-      const { html } = csPage.buildPage({ data, images, editor, extra: { host: 'extension' } });
+      const { html } = csPage.buildPage({ data, images, editor, extra: { host: 'extension', quizzesPending: !!data.quizzesPending } });
 
       const frame = document.createElement('iframe');
       S.frame = frame;
@@ -121,16 +154,38 @@
         position: 'fixed', inset: '0', width: '100vw', height: '100vh', border: '0', margin: '0',
         zIndex: '2147483646', background: 'Canvas', colorScheme: 'light dark',
       });
-      frame.addEventListener('load', () => {
-        frame.contentWindow.postMessage({ csRender: html }, '*');
-        setTimeout(() => {
-          host.remove();
-          frame.focus();
-        }, 150);
-      }, { once: true });
+      const rendered = new Promise((resolve) => {
+        frame.addEventListener('load', () => {
+          frame.contentWindow.postMessage({ csRender: html }, '*');
+          setTimeout(() => {
+            host.remove();
+            frame.focus();
+            resolve();
+          }, 150);
+        }, { once: true });
+      });
       frame.src = chrome.runtime.getURL('sandbox.html');
       root.style.setProperty('overflow', 'hidden', 'important');
       root.appendChild(frame);
+
+      if (data.quizzesReady) {
+        await rendered;
+        toFrame = (msg) => S.frame?.contentWindow?.postMessage(msg, '*');
+        let result = { quizzes: [] };
+        try {
+          result = await data.quizzesReady;
+          const more = result.imageUrls.filter((u) => !images[u]);
+          if (more.length) {
+            const { images: got = {} } = (await chrome.runtime.sendMessage({ type: 'images', urls: more })) || {};
+            Object.assign(images, got);
+            await fetchMissingImages(more, images);
+          }
+        } catch (err) {
+          console.error('chatgpt-saver: quiz recording failed', err);
+        }
+        const inline = (list) => list && list.map((h) => h && csPage.inlineImages(h, images));
+        toFrame({ csQuizzes: { css: result.css, sprite: result.sprite, quizzes: result.quizzes.map((q) => ({ ...q, P: inline(q.P), H: inline(q.H) })) } });
+      }
     } catch (err) {
       fail(err);
     }

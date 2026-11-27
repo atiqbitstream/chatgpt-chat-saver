@@ -75,7 +75,7 @@ try {
     const st = await page.evaluate(() => ({ overlay: document.querySelectorAll('[data-cs-saver]').length, turns: document.querySelectorAll('ol[data-conversation-transcript] > li').length }));
     check(st.overlay === 0 && st.turns > 0, `${label}: overlay gone, ChatGPT reloaded normally (${st.turns} turns)`);
   }
-  const waitForFile = async (re, timeout = 30000) => {
+  const waitForFile = async (re, timeout = 180000) => {
     const t0 = Date.now();
     while (Date.now() - t0 < timeout) {
       const f = (await fs.readdir(DL)).find((n) => re.test(n) && !n.endsWith('.crdownload'));
@@ -105,6 +105,12 @@ try {
   check(info.imgs === info.inlined, `all ${info.imgs} images inlined for offline use`);
   await page.screenshot({ path: path.join(OUT, '1-editor.png') });
 
+  // quizzes are recorded in the background after the editor opens
+  if (info.quizzes) {
+    const tq = Date.now();
+    await f.waitForFunction(() => !document.querySelector('.cs-quiz-pill'), { timeout: 180000, polling: 250 });
+    log(`  quizzes ready ${((Date.now() - tq) / 1000).toFixed(0)}s after the editor opened`);
+  }
   // quiz still works inside the overlay
   const quiz = await f.evaluate(() => {
     const q = document.querySelector('[data-cs-quiz]');
@@ -136,7 +142,18 @@ try {
   if (htmlFile) {
     const html = await fs.readFile(htmlFile, 'utf8');
     check(!html.includes(removed), 'saved file contains the edit');
-    check(!/"host":"extension"/.test(html), 'saved file is standalone (no extension mode)');
+    check(!/"host":"extension"/.test(html) && !/"quizzesPending"|"pending":true/.test(html), 'saved file is standalone (no extension mode, no pending quizzes)');
+    const saved = JSON.parse(html.match(/<script type="application\/json" id="cs-data">([\s\S]*?)<\/script>/)[1]);
+    const recorded = saved.quizzes.filter((q) => q.P && q.H && !q.error).length;
+    check(recorded === info.quizzes, `saved file has all ${info.quizzes} quizzes recorded (${recorded})`);
+    if (process.env.QUIZ_TRUTH) {
+      const truth = JSON.parse(await fs.readFile(process.env.QUIZ_TRUTH, 'utf8'));
+      const same = truth.every((t) => {
+        const q = saved.quizzes.find((x) => x.id === t.id);
+        return q && JSON.stringify([q.correct, q.score, q.feedback]) === JSON.stringify([t.correct, t.score, t.feedback]);
+      });
+      check(same, 'quiz answers/scores/feedback identical to a slow reference recording');
+    }
     const p2 = await browser.newPage();
     await p2.goto(pathToFileURL(htmlFile).href, { waitUntil: 'load' });
     const s = await p2.evaluate(() => ({
@@ -154,10 +171,13 @@ try {
   await clickExtension();
   f = await editorFrame();
   log(`  editor opened after ${((Date.now() - t) / 1000).toFixed(0)}s`);
-  await f.evaluate(() => {
+  const pendingAtClick = await f.evaluate(() => {
+    const pending = !!document.querySelector('.cs-quiz-pill');
     document.querySelector('[data-act="md-menu"]').click();
     document.querySelector('[data-act="md-zip"]').click();
+    return pending;
   });
+  log(`  pressed Markdown ${pendingAtClick ? 'while quizzes were still recording (save waits for them)' : 'after quizzes were ready'}`);
   const zipFile = await waitForFile(/\.zip$/);
   check(!!zipFile, `Markdown zip saved (${zipFile && path.basename(zipFile)}, ${zipFile ? ((await fs.stat(zipFile)).size / 1024).toFixed(0) : 0} KB)`);
   await backToNormal('after Markdown');

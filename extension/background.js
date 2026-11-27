@@ -39,7 +39,7 @@ function toBase64(buf) {
   return btoa(bin);
 }
 
-// Download every image once, 6 at a time; failures keep the online URL.
+// Download every image once, 12 at a time; failures keep the online URL.
 async function fetchImages(urls) {
   const images = {};
   const queue = [...new Set(urls)];
@@ -58,7 +58,7 @@ async function fetchImages(urls) {
       }
     }
   };
-  await Promise.all(Array.from({ length: 6 }, worker));
+  await Promise.all(Array.from({ length: 12 }, worker));
   return images;
 }
 

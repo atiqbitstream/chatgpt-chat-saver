@@ -330,6 +330,60 @@
     toastTimer = setTimeout(() => t.classList.remove('cs-show'), 2600);
   }
 
+  // Extension: the editor opens before quizzes are recorded; the recordings (plus the styles, icons and images
+  // they need) arrive from the page a bit later. Until then quizzes show their starting state.
+  let quizzesPending = !!(HOST && DATA.quizzesPending);
+  let quizzesArrived;
+  const quizzesReady = new Promise((r) => (quizzesArrived = r));
+  let pill = null;
+  if (quizzesPending) {
+    pill = document.createElement('div');
+    pill.className = 'cs-quiz-pill';
+    pill.setAttribute('data-cs-ui', '');
+    pill.setAttribute('role', 'status');
+    pill.textContent = 'Getting quizzes ready…';
+    document.body.appendChild(pill);
+  } else quizzesArrived();
+  function applyQuizzes({ quizzes: list = [], css, sprite }) {
+    DATA.quizzes = list;
+    for (const q of list) {
+      if (!q.P || q.error) continue;
+      quizzes[q.id] = q;
+      const root = $(`[data-cs-quiz="${q.id}"]`);
+      if (root && !q.P[0]) {
+        const c = root.cloneNode(true);
+        c.removeAttribute('contenteditable');
+        q.P[0] = c.outerHTML;
+      }
+    }
+    if (css) document.getElementById('cs-chatgpt-css').textContent = css.replace(/<\/style/gi, '<\\/style');
+    if (sprite) {
+      const t = document.createElement('template');
+      t.innerHTML = sprite;
+      const svg = t.content.firstElementChild;
+      if (svg) {
+        [...svg.children].forEach((sym) => sym.id && document.getElementById(sym.id) && sym.remove());
+        if (svg.children.length) document.body.prepend(svg);
+      }
+    }
+    quizzesPending = false;
+    pill?.remove();
+    quizzesArrived();
+  }
+  if (HOST) {
+    addEventListener('message', (e) => {
+      if (e.source !== window.parent || !e.data) return;
+      if (typeof e.data.csQuizProgress === 'string' && pill) pill.textContent = e.data.csQuizProgress;
+      if (e.data.csQuizzes) applyQuizzes(e.data.csQuizzes);
+    });
+  }
+  // Saving waits for the quiz recordings, so a saved file always has working quizzes.
+  async function whenQuizzesReady() {
+    if (!quizzesPending) return;
+    toast('Finishing the quizzes first…');
+    await quizzesReady;
+  }
+
   // Per-turn controls (only rendered while editing).
   function previewOf(li) {
     const t = (li.dataset.messageRole === 'user' ? $('[data-user-message-copy]', li) || li : $('section, [data-assistant-markdown-root]', li) || li).innerText || '';
@@ -481,6 +535,7 @@
       m.hidden = !m.hidden;
     } else if (act === 'md-zip' || act === 'md-file') {
       $('.cs-menu', ui).hidden = true;
+      await whenQuizzesReady();
       const mermaid = $('[data-opt="mermaid"]', ui).checked;
       const res = exportMarkdown({ assets: act === 'md-zip', mermaid });
       if (act === 'md-zip') {
@@ -540,7 +595,7 @@
     }
     const keep = new Set([...doc.querySelectorAll('[data-cs-quiz]')].map((r) => r.dataset.csQuiz));
     const title = titleEl.textContent.trim() || DATA.title;
-    const { host, ...base } = DATA; // a saved file is standalone, never in host mode
+    const { host, quizzesPending, ...base } = DATA; // a saved file is standalone, never in host mode
     const data = {
       ...base,
       title,
@@ -552,6 +607,7 @@
     return { html: '<!DOCTYPE html>\n' + doc.outerHTML, title };
   }
   async function saveHTML() {
+    await whenQuizzesReady();
     const { html, title } = buildSavedHTML();
     const name = `${slugify(title)}.html`;
     const blob = new Blob([html], { type: 'text/html' });

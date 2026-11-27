@@ -1,6 +1,6 @@
 {
   "name": "chatgpt-chat-saver",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Chrome extension + CLI to export ChatGPT conversations and share links as offline HTML that looks exactly like ChatGPT, or Markdown with Mermaid diagrams.",
   "type": "module",
   "bin": {

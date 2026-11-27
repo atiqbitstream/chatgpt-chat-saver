@@ -25,7 +25,9 @@ click **Save HTML** or **⤓ Markdown**, and the page goes back to normal ChatGP
   and fix typos. Everything is undoable.
 - **Jump to any question.** A rail of dashes on the right, like ChatGPT's own, takes you straight to each
   question.
-- **Works with live chats and share links:** `chatgpt.com/c/…` and `chatgpt.com/share/…`.
+- **Fast.** The editor opens in about 2–3 seconds, and quizzes are recorded in the background.
+- **Works with live chats and share links,** whether you're logged in or not: `chatgpt.com/c/…`,
+  `chatgpt.com/share/…` and project chats.
 - **Private by design.** It only runs on ChatGPT when you click it, and your conversation never leaves your
   computer.
 
@@ -44,9 +46,10 @@ Vivaldi.
 
 1. Open the conversation on [chatgpt.com](https://chatgpt.com), either your own chat or a share link.
 2. Click the **ChatGPT Chat Saver** button, or press **Alt+Shift+S**.
-3. Wait while it prepares the page. It's quick for plain chats and takes about a minute when the chat has quizzes,
-   because every quiz answer gets recorded. **Cancel** is always available.
-4. The tab turns into the editor. Delete what you don't want, then click **Save HTML** or **⤓ Markdown**.
+3. The tab turns into the editor in **about 2–3 seconds**. If the chat has quizzes, they finish recording in the
+   background (a small *Getting quizzes ready…* pill shows progress), so you can start editing right away.
+4. Delete what you don't want, then click **Save HTML** or **⤓ Markdown**. If quizzes are still recording, saving
+   waits for them, so the saved file always has working quizzes.
 5. Pick where to save. The tab then reloads back to normal ChatGPT. **✕ Close** leaves without saving.
 
 ### Editor toolbar
@@ -116,6 +119,12 @@ code is short and open source, so you can read it.
 ### Does it work with ChatGPT share links?
 
 Yes. It works with shared links (`chatgpt.com/share/…`) and with your own conversations (`chatgpt.com/c/…`).
+
+### It says "Could not save this conversation". What now?
+
+ChatGPT sometimes changes how its page is built. Press **Copy details** on the error card and paste the result into
+a [new issue](https://github.com/atiqbitstream/chatgpt-chat-saver/issues/new). It contains only the page's structure
+(element and attribute names), never your conversation text.
 
 ## Permissions explained
 
