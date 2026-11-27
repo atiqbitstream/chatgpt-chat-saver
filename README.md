@@ -28,6 +28,9 @@ click **Save HTML** or **⤓ Markdown**, and the page goes back to normal ChatGP
 - **Fast.** The editor opens in about 2–3 seconds, and quizzes are recorded in the background.
 - **Works with live chats and share links,** whether you're logged in or not: `chatgpt.com/c/…`,
   `chatgpt.com/share/…` and project chats.
+- **Survives ChatGPT redesigns.** It doesn't rely on ChatGPT's class names. It finds the messages by their
+  user/assistant tags, scrolls through long chats that only load part of the conversation at a time, and if all
+  else fails saves the whole visible conversation.
 - **Private by design.** It only runs on ChatGPT when you click it, and your conversation never leaves your
   computer.
 
@@ -122,7 +125,7 @@ Yes. It works with shared links (`chatgpt.com/share/…`) and with your own conv
 
 ### It says "Could not save this conversation". What now?
 
-ChatGPT sometimes changes how its page is built. Press **Copy details** on the error card and paste the result into
+This only happens when no conversation is found on the page. Press **Copy details** on the error card and paste the result into
 a [new issue](https://github.com/atiqbitstream/chatgpt-chat-saver/issues/new). It contains only the page's structure
 (element and attribute names), never your conversation text.
 
@@ -142,6 +145,7 @@ a [new issue](https://github.com/atiqbitstream/chatgpt-chat-saver/issues/new). I
 npm install
 npm run build:ext                  # copy src/ into extension/lib/, then click ↻ in chrome://extensions
 npm run test:ext -- <chatgpt-url>  # end-to-end test in headless Chrome: open → edit → Save HTML, Markdown zip, Close
+npm run test:layouts               # offline test against copies of ChatGPT page layouts (test/fixtures/)
 npm run pack:ext                   # build the release zip in dist/
 ```
 

@@ -16,17 +16,20 @@ async function captureChatGPTShare(opts = {}) {
   const T = Object.assign({ clickFirst: 2500, clickQuiet: 250, submitFirst: 3000, submitQuiet: 300 }, opts.timing);
 
   // Resolve once the subtree has changed and then gone quiet (DIL runs in a worker, so updates are async).
-  const settle = (root, { first = 2500, quiet = 250 } = {}) =>
+  const settle = (root, { first = 2500, quiet = 250, max = 10000 } = {}) =>
     new Promise((resolve) => {
       const s0 = performance.now();
       let firstAt = null;
       let timer = setTimeout(done, first);
+      const cap = setTimeout(done, max);
       const mo = new MutationObserver(() => {
         if (firstAt === null) firstAt = performance.now() - s0;
         clearTimeout(timer);
         timer = setTimeout(done, quiet);
       });
       function done() {
+        clearTimeout(timer);
+        clearTimeout(cap);
         mo.disconnect();
         if (opts.settleStats) opts.settleStats.push({ firstAt, total: performance.now() - s0, first });
         resolve();
@@ -34,29 +37,6 @@ async function captureChatGPTShare(opts = {}) {
       mo.observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
     });
 
-  // ---------- find the conversation: ChatGPT serves two different page layouts ----------
-  //  "octane"  share links / logged out:  ol[data-conversation-transcript] > li[data-message-role]
-  //  "app"     the full app when logged in (your chats AND share links): turns holding [data-message-author-role]
-  function findTurns() {
-    const ol = document.querySelector('ol[data-conversation-transcript]');
-    if (ol && ol.querySelector(':scope > li')) {
-      const turns = [...ol.querySelectorAll(':scope > li')].map((el) => ({ el, role: el.dataset.messageRole === 'user' ? 'user' : 'assistant', id: el.id }));
-      return { kind: 'octane', ol, turns };
-    }
-    const msgs = [...document.querySelectorAll('[data-message-author-role]')].filter((m) => !m.parentElement || !m.parentElement.closest('[data-message-author-role]'));
-    if (!msgs.length) return null;
-    const turns = [];
-    const seen = new Set();
-    for (const m of msgs) {
-      let el = m.closest('article, [data-testid^="conversation-turn"]') || m;
-      // a turn container must never swallow both sides of the conversation
-      if (el !== m && el.querySelector('[data-message-author-role="user"]') && el.querySelector('[data-message-author-role]:not([data-message-author-role="user"])')) el = m;
-      if (seen.has(el)) continue;
-      seen.add(el);
-      turns.push({ el, role: m.getAttribute('data-message-author-role') === 'user' ? 'user' : 'assistant', id: m.getAttribute('data-message-id') || '' });
-    }
-    return { kind: 'app', turns };
-  }
   // Page *structure* only (attribute names, test ids, counts) — never any conversation text.
   function diagnose() {
     const attrs = {}, testids = {};
@@ -74,50 +54,6 @@ async function captureChatGPTShare(opts = {}) {
     ].join('\n');
   }
 
-  progress('Finding the conversation…');
-  const t0 = Date.now();
-  const onChat = /\/(c|share)\/|\/g\/[^/]+\/c\//.test(location.pathname);
-  let found;
-  while (!(found = findTurns())) {
-    if (Date.now() - t0 > (onChat ? 15000 : 1500)) {
-      const err = new Error(onChat
-        ? "This ChatGPT page layout wasn't recognised. Press “Copy details” and send them to the developer."
-        : 'No conversation on this page. Open a ChatGPT conversation (or share link) and try again.');
-      err.details = diagnose();
-      throw err;
-    }
-    await sleep(100);
-  }
-  log('layout', found.kind, 'turns', found.turns.length);
-
-  // ---------- wait until every answer has rendered and the page has gone quiet ----------
-  // Share pages render answers (DIL programs) client-side after load; an already-open chat is usually ready.
-  progress('Reading the conversation…');
-  const answerLength = (t) => {
-    if (found.kind === 'app') return (t.el.innerText || '').trim().length;
-    const dil = t.el.querySelector('section[aria-label="DIL content"]');
-    const root = t.el.querySelector('[data-assistant-markdown-root]');
-    return dil ? dil.innerText.length : root && !root.querySelector('[data-assistant-reasoning-summary]') ? root.innerText.length : 0;
-  };
-  const streaming = () => !!document.querySelector('[data-testid="stop-button"], .result-streaming');
-  const settled = () => found.kind === 'app' || document.documentElement.getAttribute('data-conversation-state-settled') === 'complete';
-  let last = '', stableSince = Date.now();
-  while (Date.now() - t0 < 120000) {
-    if (found.kind === 'app') found = findTurns() || found; // the app can still be adding turns
-    const lens = found.turns.filter((t) => t.role === 'assistant').map(answerLength);
-    const sig = found.turns.length + ':' + lens.join(',');
-    if (sig !== last) {
-      last = sig;
-      stableSince = Date.now();
-      log('rendering answers', sig);
-    }
-    const quiet = Date.now() - stableSince;
-    if (lens.every((n) => n > 0) && !streaming() && settled() && quiet > 300) break;
-    if (quiet > 15000) break; // nothing is changing any more; take what we have
-    await sleep(100);
-  }
-  const turns = found.turns;
-
   // ---------- cleaning ----------
   const DROP = [
     'script', 'template', 'audio', 'noscript', 'link',
@@ -125,14 +61,20 @@ async function captureChatGPTShare(opts = {}) {
     '[data-message-actions]', '[data-message-intervention]', '[data-assistant-placeholder-slot]',
     '[data-conversation-stream-bootstrap]', '[data-thread-bottom-anchor]', '[data-slot="title-layout-content"]',
     '[data-mobile-scroll-to-bottom-threshold-anchor]', '[data-conversation-history-root]', '#ds-end',
-    // full (logged-in) app: per-turn action bars, branch arrows, screen-reader "You said:" headings
-    '[data-testid$="turn-action-button"]', '[aria-label="Edit message"]', '[aria-label="Previous response"]',
-    '[aria-label="Next response"]', 'h5.sr-only', 'h6.sr-only',
   ].join(',');
   const DROP_ATTR = /^(data-octane|data-oai-tooltip|data-submit-message-animation-target|srcset|sizes|data-testid)$|^data-octane/;
 
-  function clean(root) {
+  // generic: also drop screen-reader-only text ("You said:"), icon/action buttons (copy, edit, like, branch
+  // arrows…) and anything you can type into — everything except quiz controls.
+  function clean(root, generic = false) {
     root.querySelectorAll(DROP).forEach((e) => e.remove());
+    if (generic) {
+      root.querySelectorAll('.sr-only, textarea, form, [contenteditable="true"], [data-testid*="action-button"], [data-testid*="copy-turn"]').forEach((e) => e.remove());
+      root.querySelectorAll('button').forEach((b) => {
+        if (b.closest('[data-cs-quiz]')) return;
+        if (b.hasAttribute('aria-label') || !(b.textContent || '').trim()) b.remove();
+      });
+    }
     const w = document.createTreeWalker(root, NodeFilter.SHOW_COMMENT);
     const comments = [];
     while (w.nextNode()) comments.push(w.currentNode);
@@ -154,14 +96,14 @@ async function captureChatGPTShare(opts = {}) {
   }
   const serial = (el) => clean(el.cloneNode(true)).outerHTML;
 
-  // ---------- find quizzes (radio-groups that share a container with a DIL button) ----------
+  // ---------- quizzes: radio-groups that share a container with a DIL button ----------
   const quizzes = [];
-  for (const { el: li, id: messageId } of turns) {
+  function markQuizzes(block, messageId) {
     const byRoot = new Map();
-    for (const g of li.querySelectorAll('[data-d-component="radio-group"]')) {
+    for (const g of block.querySelectorAll('[data-d-component="radio-group"]')) {
       let q = g.parentElement;
-      while (q && q !== li && !q.querySelector('button[data-d-component="button"]')) q = q.parentElement;
-      if (!q || q === li) continue;
+      while (q && q !== block && !q.querySelector('button[data-d-component="button"]')) q = q.parentElement;
+      if (!q || q === block || q.hasAttribute('data-cs-quiz')) continue;
       if (!byRoot.has(q)) byRoot.set(q, []);
       byRoot.get(q).push(g);
     }
@@ -171,12 +113,143 @@ async function captureChatGPTShare(opts = {}) {
       quizzes.push({ id, root: q, messageId });
     }
   }
-  log('quizzes found', quizzes.length);
+
+  // ---------- find the conversation, whatever the page looks like ----------
+  // ChatGPT keeps changing its markup, so the general path depends on no particular class or attribute name:
+  //  1. messages = elements carrying an attribute whose VALUE is "user" or "assistant" (the name is discovered)
+  //  2. a message's block = its largest ancestor that holds no other message (and not the composer)
+  //  3. if the thread is virtualised (off-screen turns unmounted), scroll through it once, collecting blocks
+  //  4. if no message is tagged at all, the whole conversation area is saved as one block
+  // The logged-out "octane" page keeps its own exact path, which preserves the full page shell.
+  const scope = document.querySelector('main') || document.body;
+  const SKIP_ATTR = /^(class|id|style|role|type|name|value|title|alt|href|src|lang|dir|aria-.*)$/;
+  function discoverRoleAttr() {
+    const counts = new Map();
+    for (const el of scope.querySelectorAll('*')) {
+      for (const a of el.attributes) {
+        if (a.value.length > 12 || SKIP_ATTR.test(a.name)) continue;
+        const v = a.value.trim().toLowerCase();
+        if (v !== 'user' && v !== 'assistant') continue;
+        const c = counts.get(a.name) || { user: 0, assistant: 0 };
+        c[v]++;
+        counts.set(a.name, c);
+      }
+    }
+    let best = null, bestScore = -1;
+    for (const [name, c] of counts) {
+      const score = (c.user && c.assistant ? 1e6 : 0) + (/role|author|speaker|sender|turn/i.test(name) ? 1e5 : 0) + Math.min(c.user, c.assistant) * 100 + c.user + c.assistant;
+      if (score > bestScore) [best, bestScore] = [name, score];
+    }
+    return best;
+  }
+  const COMPOSER = 'textarea, form, [contenteditable="true"]';
+  function findBlocks(attr) {
+    const sel = `[${CSS.escape(attr)}]`;
+    const msgs = [...scope.querySelectorAll(sel)].filter((m) => !m.parentElement || !m.parentElement.closest(sel));
+    const holds = (el) => {
+      let n = 0;
+      for (const m of msgs) if (el.contains(m) && ++n > 1) break;
+      return n;
+    };
+    return msgs.map((m) => {
+      let u = m;
+      for (let p = u.parentElement; p && p !== scope && p !== document.body && holds(p) === 1; p = p.parentElement) {
+        if ([...p.querySelectorAll(COMPOSER)].some((c) => !u.contains(c))) break;
+        u = p;
+      }
+      return { m, el: u, role: (m.getAttribute(attr) || '').toLowerCase() === 'user' ? 'user' : 'assistant' };
+    });
+  }
+  // A stable identity for a message, so it is recognised again after being scrolled away and back.
+  const ID_NAME = /(message|turn|msg).*(id|key)$/i;
+  function keyOf({ m, el, role }) {
+    const fromEl = (e) => {
+      for (const a of e.attributes) if (ID_NAME.test(a.name) && a.value.length >= 4) return a.value;
+      return null;
+    };
+    let k = fromEl(m);
+    for (let p = m.parentElement; !k && p && p !== scope; p = p.parentElement) k = fromEl(p);
+    if (!k) for (const d of m.querySelectorAll('*')) if ((k = fromEl(d))) break;
+    if (!k) {
+      const t = (el.innerText || el.textContent || '').trim();
+      let h = 0;
+      for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
+      k = `${t.length}:${h}`;
+    }
+    return role + ':' + k;
+  }
+  function scrollerOf(el) {
+    for (let p = el && el.parentElement; p && p !== document.body; p = p.parentElement) {
+      const oy = getComputedStyle(p).overflowY;
+      if ((oy === 'auto' || oy === 'scroll' || oy === 'overlay') && p.scrollHeight > p.clientHeight + 10) return p;
+    }
+    return document.scrollingElement || document.documentElement;
+  }
+  // Virtualised threads keep empty placeholders (with height) for turns that are off screen.
+  function looksVirtualised(blocks) {
+    if (blocks.length < 2) return false;
+    let lca = blocks[0].el.parentElement;
+    while (lca && !blocks.every((b) => lca.contains(b.el))) lca = lca.parentElement;
+    if (!lca) return false;
+    return [...lca.children].some((c) => !blocks.some((b) => c.contains(b.el)) && !c.querySelector(COMPOSER) && c.getBoundingClientRect().height > 60 && !(c.innerText || '').trim());
+  }
+
+  progress('Finding the conversation…');
+  const t0 = Date.now();
+  const onChat = /\/(c|share)\/|\/g\/[^/]+\/c\//.test(location.pathname);
+  let kind = null, roleAttr = null;
+  while (true) {
+    const ol = document.querySelector('ol[data-conversation-transcript]');
+    if (ol && ol.querySelector(':scope > li')) { kind = 'octane'; break; }
+    roleAttr = discoverRoleAttr();
+    if (roleAttr) { kind = 'generic'; break; }
+    if (Date.now() - t0 > (onChat ? 4000 : 1500)) {
+      if (onChat && (scope.innerText || '').trim()) { kind = 'page'; break; } // save the visible area as it is
+      const err = new Error('No conversation on this page. Open a ChatGPT conversation (or share link) and try again.');
+      err.details = diagnose();
+      throw err;
+    }
+    await sleep(100);
+  }
+  log('layout', kind, roleAttr || '');
+
+  // ---------- wait until the answers have rendered and the page has gone quiet ----------
+  progress('Reading the conversation…');
+  const liveTurns = () => {
+    if (kind === 'octane') return [...document.querySelectorAll('ol[data-conversation-transcript] > li')].map((el) => ({ el, role: el.dataset.messageRole === 'user' ? 'user' : 'assistant' }));
+    if (kind === 'generic') return findBlocks(roleAttr);
+    return [];
+  };
+  const answerLength = (t) => {
+    if (kind !== 'octane') return (t.el.innerText || '').trim().length || (t.el.querySelector('img, svg, canvas, video') ? 1 : 0);
+    const dil = t.el.querySelector('section[aria-label="DIL content"]');
+    const root = t.el.querySelector('[data-assistant-markdown-root]');
+    return dil ? dil.innerText.length : root && !root.querySelector('[data-assistant-reasoning-summary]') ? root.innerText.length : 0;
+  };
+  const streaming = () => !!document.querySelector('[data-testid="stop-button"], .result-streaming, button[aria-label^="Stop" i]');
+  const settledFlag = () => kind !== 'octane' || document.documentElement.getAttribute('data-conversation-state-settled') === 'complete';
+  let last = '', stableSince = Date.now();
+  while (kind !== 'page' && Date.now() - t0 < 120000) {
+    const ts = liveTurns();
+    const lens = ts.filter((t) => t.role === 'assistant').map(answerLength);
+    const sig = ts.length + ':' + lens.join(',');
+    if (sig !== last) {
+      last = sig;
+      stableSince = Date.now();
+      log('rendering answers', sig);
+    }
+    const quiet = Date.now() - stableSince;
+    if (lens.every((n) => n > 0) && !streaming() && settledFlag() && quiet > 300) break;
+    if (quiet > 15000) break; // nothing is changing any more; take what we have
+    await sleep(100);
+  }
 
   // ---------- snapshot the conversation BEFORE touching anything ----------
-  let transcriptHTML;
-  if (found.kind === 'octane') {
-    const ol = found.ol;
+  let transcriptHTML, turns;
+  if (kind === 'octane') {
+    turns = liveTurns();
+    for (const t of turns) markQuizzes(t.el, t.el.id);
+    const ol = document.querySelector('ol[data-conversation-transcript]');
     const main = ol.closest('main') || ol.parentElement;
     let wrapped = clean(main.cloneNode(true));
     for (let anc = main.parentElement; anc && anc !== document.body; anc = anc.parentElement) {
@@ -187,12 +260,70 @@ async function captureChatGPTShare(opts = {}) {
     }
     transcriptHTML = wrapped.outerHTML;
   } else {
-    // Full app: rebuild the same ol > li[data-message-role] structure the saved-file editor expects, around clean
-    // copies of each turn. The app's scroll containers are left out (the saved page scrolls normally), and the CSS
-    // variables they define (thread width, colours…) are copied onto the wrapper so the turns look the same.
+    // Rebuild the ol > li[data-message-role] structure the saved-file editor expects, around clean copies of each
+    // message block. The app's scroll containers are left out (the saved page scrolls normally); the CSS variables
+    // they define (thread width, colours…) are copied onto the wrapper so the blocks look the same.
+    const entries = new Map();
+    let cssVarsFrom = scope;
+    // Wrappers between the thread and a block (e.g. a turn that holds a question AND its answer) carry layout such
+    // as the centred column, so each block keeps shallow copies of them; virtualisation sizes are dropped.
+    const SIZE_PROPS = ['height', 'min-height', 'max-height', 'transform', 'contain-intrinsic-size', 'content-visibility', 'contain'];
+    const shell = (el) => {
+      const c = el.cloneNode(false);
+      for (const a of [...c.attributes]) if (DROP_ATTR.test(a.name) || a.name === 'id' || /^on/i.test(a.name)) c.removeAttribute(a.name);
+      SIZE_PROPS.forEach((p) => c.style && c.style.removeProperty(p));
+      // wrappers size to their content (class-based placeholder/min heights would leave big gaps)
+      c.style.setProperty('height', 'auto');
+      c.style.setProperty('min-height', '0');
+      c.style.setProperty('content-visibility', 'visible');
+      return c;
+    };
+    const collect = (scroller) => {
+      const blocks = findBlocks(roleAttr);
+      let lca = blocks.length ? blocks[0].el.parentElement : null;
+      while (lca && !blocks.every((b) => lca.contains(b.el))) lca = lca.parentElement;
+      if (lca) cssVarsFrom = lca;
+      for (const b of blocks) {
+        const key = keyOf(b);
+        if (entries.has(key)) continue;
+        markQuizzes(b.el, key);
+        const y = b.el.getBoundingClientRect().top + (scroller ? scroller.scrollTop : 0);
+        let copy = clean(b.el.cloneNode(true), true);
+        for (let p = b.el.parentElement; p && lca && p !== lca && p !== scope; p = p.parentElement) {
+          const w = shell(p);
+          w.appendChild(copy);
+          copy = w;
+        }
+        entries.set(key, { role: b.role, key, y, el: b.el, copy });
+      }
+    };
+    if (kind === 'page') {
+      markQuizzes(scope, 'page');
+      const copy = clean(scope.cloneNode(true), true);
+      copy.querySelectorAll('header, nav, aside').forEach((e) => e.remove());
+      entries.set('page', { role: 'assistant', key: 'page', y: 0, el: scope, copy });
+    } else {
+      const first = findBlocks(roleAttr);
+      const scroller = scrollerOf(first[0] && first[0].el);
+      if (looksVirtualised(first) && scroller.scrollHeight > scroller.clientHeight + 10) {
+        // Off-screen turns aren't in the page: scroll through once, top to bottom, collecting each as it appears.
+        const startTop = scroller.scrollTop;
+        const step = Math.max(240, Math.floor(scroller.clientHeight * 0.75));
+        for (let y = 0; Date.now() - t0 < 110000; y += step) {
+          scroller.scrollTop = y;
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          await settle(scope, { first: 150, quiet: 120, max: 2500 });
+          collect(scroller);
+          progress(`Reading the conversation… ${Math.min(100, Math.round(((y + scroller.clientHeight) / scroller.scrollHeight) * 100))}%`);
+          if (y + scroller.clientHeight >= scroller.scrollHeight - 2) break;
+        }
+        scroller.scrollTop = startTop;
+      } else collect(null);
+    }
+    turns = [...entries.values()].sort((a, b) => a.y - b.y);
     const main = document.createElement('main');
-    main.setAttribute('data-cs-layout', 'app');
-    const cs = getComputedStyle(turns[0].el.parentElement || document.body);
+    main.setAttribute('data-cs-layout', kind);
+    const cs = getComputedStyle(cssVarsFrom);
     for (let i = 0; i < cs.length; i++) if (cs[i].startsWith('--')) main.style.setProperty(cs[i], cs.getPropertyValue(cs[i]));
     main.style.setProperty('display', 'block');
     main.style.setProperty('padding', '8px 0 96px');
@@ -200,18 +331,17 @@ async function captureChatGPTShare(opts = {}) {
     ol.setAttribute('data-conversation-transcript', '');
     ol.style.cssText = 'list-style:none;margin:0;padding:0';
     turns.forEach((t, i) => {
+      if (!(t.copy.textContent || '').trim() && !t.copy.querySelector('img, svg, canvas, video')) return;
       const li = document.createElement('li');
       li.setAttribute('data-message-role', t.role);
-      li.id = t.id ? 'turn-' + t.id : 'turn-' + i;
-      const copy = clean(t.el.cloneNode(true));
-      if (t.role === 'user') copy.querySelector('.whitespace-pre-wrap')?.setAttribute('data-user-message-copy', '');
-      else copy.querySelector('.markdown')?.setAttribute('data-assistant-markdown-root', '');
-      li.appendChild(copy);
+      li.id = 'turn-' + i;
+      li.appendChild(t.copy);
       ol.appendChild(li);
     });
     main.appendChild(ol);
     transcriptHTML = main.outerHTML;
   }
+  log('quizzes found', quizzes.length);
 
   // ---------- record quiz states with ChatGPT's own runtime ----------
   const groupsOf = (root) => [...root.querySelectorAll('[data-d-component="radio-group"]')];
@@ -275,6 +405,11 @@ async function captureChatGPTShare(opts = {}) {
 
   async function recordQuiz(quiz) {
     const Q = quiz.root;
+    if (!Q.isConnected) {
+      quiz.error = 'quiz is no longer on the page (scrolled away)';
+      delete quiz.root;
+      return;
+    }
     if (opts.quiz === false) {
       quiz.error = 'skipped (--no-quiz)';
       delete quiz.root;
@@ -421,7 +556,7 @@ async function captureChatGPTShare(opts = {}) {
       ...page, css: base.css, sprite: base.sprite, imageUrls: base.imageUrls,
       quizzes: quizzes.map((q) => ({ id: q.id, messageId: q.messageId, pending: true })),
       quizzesPending: true, quizzesReady,
-      stats: { layout: found.kind, messages: turns.length, quizzes: quizzes.length, cssKept: base.kept, cssDropped: base.dropped },
+      stats: { layout: kind + (roleAttr ? ':' + roleAttr : ''), messages: turns.length, quizzes: quizzes.length, cssKept: base.kept, cssDropped: base.dropped },
     };
   }
 
@@ -434,6 +569,6 @@ async function captureChatGPTShare(opts = {}) {
     sprite,
     quizzes,
     imageUrls,
-    stats: { layout: found.kind, messages: turns.length, quizzes: quizzes.length, cssKept: kept, cssDropped: dropped },
+    stats: { layout: kind + (roleAttr ? ':' + roleAttr : ''), messages: turns.length, quizzes: quizzes.length, cssKept: kept, cssDropped: dropped },
   };
 }
