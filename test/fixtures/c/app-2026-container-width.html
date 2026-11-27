@@ -1,0 +1,44 @@
+<!doctype html><html class="dark"><head><title>Container layout fixture</title><style>
+html,body{margin:0;height:100%;background:#212121;color:#ececec;font:16px system-ui}
+.app{container-type:inline-size;container-name:thread;height:100vh;overflow-y:auto}
+/* like ChatGPT: the column width and gutters only exist inside the thread container */
+@container thread (min-width: 800px) { .col{max-width:48rem;margin-inline:auto} .gutter{padding-inline:24px} }
+.app .umsg{display:flex;justify-content:flex-end}
+.app .bubble{max-width:70%}
+.bubble{background:#1e3a8a;border-radius:18px;padding:8px 16px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+</style></head><body><div class="app"><main><div class="thread">
+<section class="turn" data-turn-key="tk001" data-virtualized-turn="">
+<div class="gutter"><div class="col">
+<div class="umsg" data-conversation-role="user" data-chatgpt-selection-message-id="u-001abc"><span class="sr-only">You said:</span><div data-user-message-bubble="" class="bubble">Question 1: how does a university add NeuralMentor as an LTI tool?</div></div>
+<div data-conversation-role="assistant" data-response-body=""><div data-dil-response="" data-dil-message-id="a-001xyz"><p>Answer 1: the administrator registers it with a <b>Developer Key</b>. Canvas then knows where the tool lives and how to talk to it securely, so nothing has to be installed on the university servers.</p><p>Second paragraph of answer 1.</p></div>
+<div class="acts"><button aria-label="Copy">⧉</button></div></div></div></div></section><section class="turn" data-turn-key="tk002" data-virtualized-turn="">
+<div class="gutter"><div class="col">
+<div class="umsg" data-conversation-role="user" data-chatgpt-selection-message-id="u-002abc"><span class="sr-only">You said:</span><div data-user-message-bubble="" class="bubble">Question 2: how does a university add NeuralMentor as an LTI tool?</div></div>
+<div data-conversation-role="assistant" data-response-body=""><div data-dil-response="" data-dil-message-id="a-002xyz"><p>Answer 2: the administrator registers it with a <b>Developer Key</b>. Canvas then knows where the tool lives and how to talk to it securely, so nothing has to be installed on the university servers.</p><p>Second paragraph of answer 2.</p></div>
+<div class="acts"><button aria-label="Copy">⧉</button></div></div></div></div></section><section class="turn" data-turn-key="tk003" data-virtualized-turn="">
+<div class="gutter"><div class="col">
+<div class="umsg" data-conversation-role="user" data-chatgpt-selection-message-id="u-003abc"><span class="sr-only">You said:</span><div data-user-message-bubble="" class="bubble">Question 3: how does a university add NeuralMentor as an LTI tool?</div></div>
+<div data-conversation-role="assistant" data-response-body=""><div data-dil-response="" data-dil-message-id="a-003xyz"><p>Answer 3: the administrator registers it with a <b>Developer Key</b>. Canvas then knows where the tool lives and how to talk to it securely, so nothing has to be installed on the university servers.</p><p>Second paragraph of answer 3.</p></div>
+<div class="acts"><button aria-label="Copy">⧉</button></div></div></div></div></section><section class="turn" data-turn-key="tk004" data-virtualized-turn="">
+<div class="gutter"><div class="col">
+<div class="umsg" data-conversation-role="user" data-chatgpt-selection-message-id="u-004abc"><span class="sr-only">You said:</span><div data-user-message-bubble="" class="bubble">Question 4: how does a university add NeuralMentor as an LTI tool?</div></div>
+<div data-conversation-role="assistant" data-response-body=""><div data-dil-response="" data-dil-message-id="a-004xyz"><p>Answer 4: the administrator registers it with a <b>Developer Key</b>. Canvas then knows where the tool lives and how to talk to it securely, so nothing has to be installed on the university servers.</p><p>Second paragraph of answer 4.</p></div>
+<div class="acts"><button aria-label="Copy">⧉</button></div></div></div></div></section><section class="turn" data-turn-key="tk005" data-virtualized-turn="">
+<div class="gutter"><div class="col">
+<div class="umsg" data-conversation-role="user" data-chatgpt-selection-message-id="u-005abc"><span class="sr-only">You said:</span><div data-user-message-bubble="" class="bubble">Question 5: how does a university add NeuralMentor as an LTI tool?</div></div>
+<div data-conversation-role="assistant" data-response-body=""><div data-dil-response="" data-dil-message-id="a-005xyz"><p>Answer 5: the administrator registers it with a <b>Developer Key</b>. Canvas then knows where the tool lives and how to talk to it securely, so nothing has to be installed on the university servers.</p><p>Second paragraph of answer 5.</p></div>
+<div class="acts"><button aria-label="Copy">⧉</button></div></div></div></div></section><section class="turn" data-turn-key="tk006" data-virtualized-turn="">
+<div class="gutter"><div class="col">
+<div class="umsg" data-conversation-role="user" data-chatgpt-selection-message-id="u-006abc"><span class="sr-only">You said:</span><div data-user-message-bubble="" class="bubble">Question 6: how does a university add NeuralMentor as an LTI tool?</div></div>
+<div data-conversation-role="assistant" data-response-body=""><div data-dil-response="" data-dil-message-id="a-006xyz"><p>Answer 6: the administrator registers it with a <b>Developer Key</b>. Canvas then knows where the tool lives and how to talk to it securely, so nothing has to be installed on the university servers.</p><p>Second paragraph of answer 6.</p></div>
+<div class="acts"><button aria-label="Copy">⧉</button></div></div></div></div></section><section class="turn" data-turn-key="tk007" data-virtualized-turn="">
+<div class="gutter"><div class="col">
+<div class="umsg" data-conversation-role="user" data-chatgpt-selection-message-id="u-007abc"><span class="sr-only">You said:</span><div data-user-message-bubble="" class="bubble">Question 7: how does a university add NeuralMentor as an LTI tool?</div></div>
+<div data-conversation-role="assistant" data-response-body=""><div data-dil-response="" data-dil-message-id="a-007xyz"><p>Answer 7: the administrator registers it with a <b>Developer Key</b>. Canvas then knows where the tool lives and how to talk to it securely, so nothing has to be installed on the university servers.</p><p>Second paragraph of answer 7.</p></div>
+<div class="acts"><button aria-label="Copy">⧉</button></div></div></div></div></section><section class="turn" data-turn-key="tk008" data-virtualized-turn="">
+<div class="gutter"><div class="col">
+<div class="umsg" data-conversation-role="user" data-chatgpt-selection-message-id="u-008abc"><span class="sr-only">You said:</span><div data-user-message-bubble="" class="bubble">Question 8: how does a university add NeuralMentor as an LTI tool?</div></div>
+<div data-conversation-role="assistant" data-response-body=""><div data-dil-response="" data-dil-message-id="a-008xyz"><p>Answer 8: the administrator registers it with a <b>Developer Key</b>. Canvas then knows where the tool lives and how to talk to it securely, so nothing has to be installed on the university servers.</p><p>Second paragraph of answer 8.</p></div>
+<div class="acts"><button aria-label="Copy">⧉</button></div></div></div></div></section>
+</div><form><textarea></textarea></form></main></div></body></html>

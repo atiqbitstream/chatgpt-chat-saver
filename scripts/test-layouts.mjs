@@ -17,13 +17,14 @@ const CASES = [
   { file: 'app-2025.html', layout: 'generic:data-message-author-role', messages: 10, questions: 5 },
   { file: 'c/app-2026-virtualised.html', layout: 'generic:data-conversation-role', messages: 60, questions: 30 },
   { file: 'c/unknown-layout.html', layout: 'page', messages: 1, questions: 0 },
+  { file: 'c/app-2026-container-width.html', layout: 'generic:data-conversation-role', messages: 16, questions: 8, column: 768, bubbleRight: true },
 ];
 let failures = 0;
 const check = (ok, what) => (ok ? console.log('  ✔', what) : (failures++, console.log('  ✖', what)));
 const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'cs-layouts-'));
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  headless: true, pipe: true, userDataDir: profile, defaultViewport: { width: 1280, height: 900 },
+  headless: true, pipe: true, userDataDir: profile, defaultViewport: { width: 1600, height: 900 },
 });
 try {
   for (const c of CASES) {
@@ -41,8 +42,21 @@ try {
     check(nums.every((n, i) => i === 0 || n > nums[i - 1]), 'messages in conversation order');
     const out = await browser.newPage();
     await out.setContent(html, { waitUntil: 'load' });
-    const s = await out.evaluate(() => ({ turns: document.querySelectorAll('ol[data-conversation-transcript] > li').length, rail: document.querySelectorAll('.cs-rail-item').length, bar: !!document.querySelector('.cs-bar') }));
+    const s = await out.evaluate(() => {
+      const p = document.querySelector('li[data-message-role="assistant"] p');
+      const li = document.querySelector('li[data-message-role="user"]');
+      const bubble = li && [...li.querySelectorAll('*')].find((e) => getComputedStyle(e).backgroundColor !== 'rgba(0, 0, 0, 0)' && e.textContent.trim());
+      const lr = li && li.getBoundingClientRect(), br = bubble && bubble.getBoundingClientRect(), pr = p && p.getBoundingClientRect();
+      return {
+        turns: document.querySelectorAll('ol[data-conversation-transcript] > li').length, rail: document.querySelectorAll('.cs-rail-item').length, bar: !!document.querySelector('.cs-bar'),
+        pWidth: pr && Math.round(pr.width), pCentred: pr && Math.abs(pr.left + pr.width / 2 - innerWidth / 2) < 30, pLeft: pr && Math.round(pr.left),
+        bubbleRight: br && lr && br.right > lr.right - 30 && br.width < lr.width * 0.8,
+      };
+    });
     check(s.bar && s.turns === c.messages && s.rail === c.questions, `saved page opens in the editor (${s.turns} turns, ${s.rail} questions on the rail)`);
+    if (c.column) check(Math.abs(s.pWidth - c.column) < 4 && s.pCentred, `reading column ${s.pWidth}px wide and centred like ChatGPT (expected ${c.column}px)`);
+    if (c.bubbleRight) check(s.bubbleRight, 'question bubble right-aligned at its original width');
+    if (s.pLeft != null) check(s.pLeft >= 0, `no text clipped at the left edge (x=${s.pLeft})`);
     await page.close();
     await out.close();
   }

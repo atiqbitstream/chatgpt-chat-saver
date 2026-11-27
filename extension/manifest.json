@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ChatGPT Chat Saver",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Export ChatGPT chats to offline HTML that looks exactly like ChatGPT, or Markdown with Mermaid. Edit and delete Q&A first.",
   "icons": {
     "16": "icons/icon-16.png",

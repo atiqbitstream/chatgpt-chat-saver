@@ -278,6 +278,63 @@ async function captureChatGPTShare(opts = {}) {
       c.style.setProperty('content-visibility', 'visible');
       return c;
     };
+    // ChatGPT sizes its reading column and question bubbles from outer containers (container queries, variables)
+    // that aren't part of the saved copy. So the real rendered geometry is measured on the live page and applied
+    // to the copy: the column width (from how wide answer paragraphs actually are) and each bubble's width.
+    let column = 0, gutter = 0;
+    const pathTo = (root, el) => {
+      const path = [];
+      for (let e = el; e && e !== root; e = e.parentElement) path.unshift([...e.parentElement.children].indexOf(e));
+      return path;
+    };
+    const follow = (root, path) => path.reduce((e, i) => e && e.children[i], root);
+    const opaque = (c) => c && c !== 'transparent' && !/rgba\([^)]*,\s*0\)$/.test(c);
+    function measureColumn(b) {
+      for (const p of b.el.querySelectorAll('p')) {
+        const w = p.getBoundingClientRect().width;
+        if (w <= column) continue;
+        column = w;
+        // horizontal padding between the paragraph and the block's outermost wrapper (kept around the copy)
+        let pad = 0;
+        for (let e = p.parentElement; e && e !== cssVarsFrom; e = e.parentElement) {
+          const cs = getComputedStyle(e);
+          pad += parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth);
+        }
+        gutter = pad > 160 ? 48 : pad;
+      }
+    }
+    // Freeze the live horizontal padding of a block and its wrappers, so the copy keeps ChatGPT's gutters even
+    // where they came from container queries.
+    const freezePad = (live, copy) => {
+      const cs = getComputedStyle(live);
+      copy.style.setProperty('padding-left', cs.paddingLeft);
+      copy.style.setProperty('padding-right', cs.paddingRight);
+    };
+    function freezeChain(b, raw, from) {
+      for (let e = from.parentElement; e; e = e.parentElement) {
+        const twin = e === b.el ? raw : follow(raw, pathTo(b.el, e));
+        if (twin) freezePad(e, twin);
+        if (e === b.el) break;
+      }
+    }
+    function freezeBubble(b, raw) {
+      const mr = b.m.getBoundingClientRect();
+      for (const el of [b.m, ...b.m.querySelectorAll('*')]) {
+        const r = el.getBoundingClientRect();
+        if (r.width < 40 || r.width > mr.width - 8 || !(el.innerText || '').trim()) continue;
+        if (!opaque(getComputedStyle(el).backgroundColor)) continue;
+        const twin = follow(raw, pathTo(b.el, el));
+        if (!twin) return;
+        twin.style.setProperty('box-sizing', 'border-box');
+        twin.style.setProperty('width', Math.ceil(r.width) + 'px');
+        twin.style.setProperty('max-width', '100%');
+        if (r.right >= mr.right - 24 && r.left > mr.left + 24) {
+          twin.style.setProperty('margin-left', 'auto');
+          twin.style.setProperty('margin-right', '0');
+        }
+        return;
+      }
+    }
     const collect = (scroller) => {
       const blocks = findBlocks(roleAttr);
       let lca = blocks.length ? blocks[0].el.parentElement : null;
@@ -288,9 +345,20 @@ async function captureChatGPTShare(opts = {}) {
         if (entries.has(key)) continue;
         markQuizzes(b.el, key);
         const y = b.el.getBoundingClientRect().top + (scroller ? scroller.scrollTop : 0);
-        let copy = clean(b.el.cloneNode(true), true);
+        const raw = b.el.cloneNode(true);
+        if (b.role === 'assistant') {
+          measureColumn(b);
+          const p = b.el.querySelector('p');
+          if (p) freezeChain(b, raw, p);
+          else freezePad(b.el, raw);
+        } else {
+          freezeBubble(b, raw);
+          freezePad(b.el, raw);
+        }
+        let copy = clean(raw, true);
         for (let p = b.el.parentElement; p && lca && p !== lca && p !== scope; p = p.parentElement) {
           const w = shell(p);
+          freezePad(p, w);
           w.appendChild(copy);
           copy = w;
         }
@@ -326,7 +394,7 @@ async function captureChatGPTShare(opts = {}) {
     const cs = getComputedStyle(cssVarsFrom);
     for (let i = 0; i < cs.length; i++) if (cs[i].startsWith('--')) main.style.setProperty(cs[i], cs.getPropertyValue(cs[i]));
     main.style.setProperty('display', 'block');
-    main.style.setProperty('padding', '8px 0 96px');
+    main.style.setProperty('padding', '8px 16px 96px');
     const ol = document.createElement('ol');
     ol.setAttribute('data-conversation-transcript', '');
     ol.style.cssText = 'list-style:none;margin:0;padding:0';
@@ -335,6 +403,11 @@ async function captureChatGPTShare(opts = {}) {
       const li = document.createElement('li');
       li.setAttribute('data-message-role', t.role);
       li.id = 'turn-' + i;
+      // the measured ChatGPT reading column (fallback 48rem), centred
+      if (kind === 'generic') {
+        const w = column >= 320 ? Math.round(column + gutter) : 768 + 48;
+        li.style.cssText = `max-width:${w}px;margin-left:auto;margin-right:auto;padding-left:${column >= 320 ? 0 : 24}px;padding-right:${column >= 320 ? 0 : 24}px;box-sizing:border-box`;
+      }
       li.appendChild(t.copy);
       ol.appendChild(li);
     });
