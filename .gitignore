@@ -1,0 +1,6 @@
+node_modules/
+.debug/
+# your own saved chats stay local
+saved/
+dist/
+.DS_Store

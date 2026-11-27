@@ -1,0 +1,42 @@
+{
+  "name": "chatgpt-chat-saver",
+  "version": "1.0.0",
+  "description": "Chrome extension + CLI to export ChatGPT conversations and share links as offline HTML that looks exactly like ChatGPT, or Markdown with Mermaid diagrams.",
+  "type": "module",
+  "bin": {
+    "save-chat": "./save-chat.mjs"
+  },
+  "scripts": {
+    "save": "node save-chat.mjs",
+    "build:ext": "node scripts/build-extension.mjs",
+    "test:ext": "node scripts/test-extension.mjs",
+    "pack:ext": "node scripts/pack-extension.mjs"
+  },
+  "license": "MIT",
+  "private": true,
+  "dependencies": {
+    "puppeteer-core": "^24.43.1"
+  },
+  "keywords": [
+    "chatgpt",
+    "chatgpt-export",
+    "chatgpt-exporter",
+    "export-chatgpt",
+    "save-chatgpt",
+    "chatgpt-to-markdown",
+    "chatgpt-to-html",
+    "chrome-extension",
+    "markdown",
+    "mermaid",
+    "openai",
+    "conversation-export"
+  ],
+  "homepage": "https://github.com/atiqbitstream/chatgpt-chat-saver#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/atiqbitstream/chatgpt-chat-saver.git"
+  },
+  "bugs": {
+    "url": "https://github.com/atiqbitstream/chatgpt-chat-saver/issues"
+  }
+}

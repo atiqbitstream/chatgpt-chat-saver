@@ -1,0 +1,167 @@
+/* chatgpt-share-saver editor chrome. Everything is prefixed with cs- and lives outside ChatGPT's markup. */
+:root {
+  --cs-bg: rgba(255, 255, 255, 0.86);
+  --cs-fg: #0d0d0d;
+  --cs-muted: #6b6b6b;
+  --cs-line: rgba(13, 13, 13, 0.1);
+  --cs-btn: rgba(13, 13, 13, 0.05);
+  --cs-btn-h: rgba(13, 13, 13, 0.1);
+  --cs-accent: #0d0d0d;
+  --cs-accent-fg: #fff;
+  --cs-danger: #c62828;
+  --cs-menu: #fff;
+  --cs-sel: rgba(16, 163, 127, 0.1);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-cs-theme='light']) {
+    --cs-bg: rgba(33, 33, 33, 0.86);
+    --cs-fg: #ececec;
+    --cs-muted: #a3a3a3;
+    --cs-line: rgba(255, 255, 255, 0.12);
+    --cs-btn: rgba(255, 255, 255, 0.07);
+    --cs-btn-h: rgba(255, 255, 255, 0.14);
+    --cs-accent: #ececec;
+    --cs-accent-fg: #0d0d0d;
+    --cs-danger: #ff6b6b;
+    --cs-menu: #2a2a2a;
+    --cs-sel: rgba(16, 163, 127, 0.18);
+  }
+}
+:root[data-cs-theme='dark'] {
+  --cs-bg: rgba(33, 33, 33, 0.86);
+  --cs-fg: #ececec;
+  --cs-muted: #a3a3a3;
+  --cs-line: rgba(255, 255, 255, 0.12);
+  --cs-btn: rgba(255, 255, 255, 0.07);
+  --cs-btn-h: rgba(255, 255, 255, 0.14);
+  --cs-accent: #ececec;
+  --cs-accent-fg: #0d0d0d;
+  --cs-danger: #ff6b6b;
+  --cs-menu: #2a2a2a;
+  --cs-sel: rgba(16, 163, 127, 0.18);
+}
+
+/* Theming. ChatGPT's CSS uses native light-dark() (driven by color-scheme) plus lightningcss's
+   --lightningcss-light/--lightningcss-dark polyfill variables (driven by a prefers-color-scheme media query).
+   ChatGPT's runtime pins each answer section to the theme it was rendered in; offline we let it follow the page. */
+section[aria-label='DIL content'] { color-scheme: inherit !important; }
+:root[data-cs-theme='dark'] { color-scheme: dark !important; --lightningcss-light: ; --lightningcss-dark: initial; }
+:root[data-cs-theme='light'] { color-scheme: light !important; --lightningcss-light: initial; --lightningcss-dark: ; }
+
+/* The saved page is a document, not an app shell: let it scroll normally. */
+html, body { height: auto !important; min-height: 100% !important; overflow: visible !important; }
+body.cs-has-bar { padding-top: 56px !important; }
+
+.cs-bar {
+  position: fixed; inset: 0 0 auto 0; z-index: 2147483000; height: 56px; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 16px;
+  background: var(--cs-bg); color: var(--cs-fg); border-bottom: 1px solid var(--cs-line);
+  -webkit-backdrop-filter: saturate(1.4) blur(12px); backdrop-filter: saturate(1.4) blur(12px);
+  font: 14px/1.3 ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif;
+}
+.cs-bar * { box-sizing: border-box; }
+.cs-bar-l { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 auto; }
+.cs-logo { font-size: 20px; opacity: 0.8; }
+.cs-title-wrap { min-width: 0; }
+.cs-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; outline: none; border-radius: 6px; padding: 1px 4px; margin-left: -4px; }
+.cs-title:hover, .cs-title:focus { background: var(--cs-btn); }
+.cs-sub { font-size: 12px; color: var(--cs-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cs-sub a { color: inherit; }
+.cs-bar-r { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.cs-btn {
+  appearance: none; border: 1px solid var(--cs-line); background: var(--cs-btn); color: var(--cs-fg);
+  height: 34px; padding: 0 12px; border-radius: 999px; font: inherit; cursor: pointer; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.cs-btn:hover:not(:disabled) { background: var(--cs-btn-h); }
+.cs-btn:disabled { opacity: 0.4; cursor: default; }
+.cs-btn:focus-visible, .cs-menu button:focus-visible, .cs-turn-ctl button:focus-visible { outline: 2px solid #10a37f; outline-offset: 2px; }
+.cs-btn[aria-pressed='true'] { background: var(--cs-accent); color: var(--cs-accent-fg); border-color: var(--cs-accent); }
+.cs-primary { background: var(--cs-accent); color: var(--cs-accent-fg); border-color: var(--cs-accent); font-weight: 600; }
+.cs-primary:hover:not(:disabled) { background: var(--cs-accent); opacity: 0.88; }
+.cs-danger { color: var(--cs-danger); border-color: currentColor; }
+.cs-menu-wrap { position: relative; }
+.cs-menu {
+  position: absolute; right: 0; top: 42px; width: 300px; padding: 6px; border-radius: 14px;
+  background: var(--cs-menu); border: 1px solid var(--cs-line); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+}
+.cs-menu button {
+  display: block; width: 100%; text-align: left; border: 0; background: none; color: var(--cs-fg);
+  font: inherit; padding: 9px 10px; border-radius: 9px; cursor: pointer;
+}
+.cs-menu button:hover { background: var(--cs-btn); }
+.cs-menu small { display: block; color: var(--cs-muted); font-size: 12px; margin-top: 2px; }
+.cs-menu label { display: flex; gap: 8px; align-items: center; padding: 9px 10px; border-top: 1px solid var(--cs-line); margin-top: 4px; font-size: 13px; cursor: pointer; }
+.cs-toc {
+  position: absolute; right: 16px; top: 52px; width: min(560px, calc(100vw - 32px)); max-height: min(70vh, 640px); overflow: auto;
+  padding: 6px; border-radius: 14px; background: var(--cs-menu); border: 1px solid var(--cs-line); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+}
+.cs-toc button { display: block; width: 100%; text-align: left; border: 0; background: none; color: var(--cs-fg); font: inherit; font-size: 13px; padding: 7px 10px; border-radius: 8px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cs-toc button:hover { background: var(--cs-btn); }
+.cs-toc .cs-toc-user { font-weight: 600; margin-top: 4px; }
+.cs-toc .cs-toc-bot { color: var(--cs-muted); padding-left: 22px; }
+.cs-toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none;
+  background: var(--cs-accent); color: var(--cs-accent-fg); padding: 10px 16px; border-radius: 999px; font-size: 13px;
+  transition: opacity 0.2s, transform 0.2s; max-width: calc(100vw - 32px);
+}
+.cs-toast.cs-show { opacity: 1; transform: translate(-50%, 0); }
+
+/* Right-side question rail */
+ol[data-conversation-transcript] > li { scroll-margin-top: 76px; }
+body.cs-editing ol[data-conversation-transcript] > li { scroll-margin-top: 112px; }
+.cs-rail {
+  position: fixed; right: 10px; top: 50%; transform: translateY(-50%); z-index: 2147482000;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 2px; max-height: calc(100vh - 120px); overflow-y: auto;
+  padding: 6px; border-radius: 14px; border: 1px solid transparent; scrollbar-width: none;
+  font: 13px/1.3 ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif;
+}
+.cs-rail::-webkit-scrollbar { display: none; }
+.cs-rail[hidden] { display: none; }
+.cs-rail-item {
+  appearance: none; border: 0; background: none; color: var(--cs-muted); cursor: pointer; font: inherit;
+  display: flex; align-items: center; justify-content: flex-end; gap: 10px; height: 22px; padding: 0 4px; border-radius: 8px; max-width: 320px;
+}
+.cs-rail-dash { flex: 0 0 auto; width: 12px; height: 2px; border-radius: 2px; background: currentColor; opacity: 0.45; transition: width 0.15s, opacity 0.15s; }
+.cs-rail-item.cs-active { color: var(--cs-fg); }
+.cs-rail-item.cs-active .cs-rail-dash { width: 18px; opacity: 1; }
+.cs-rail-text { display: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+.cs-rail:hover, .cs-rail:focus-within { background: var(--cs-menu); border-color: var(--cs-line); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18); }
+.cs-rail:hover .cs-rail-text, .cs-rail:focus-within .cs-rail-text { display: block; }
+.cs-rail-item:hover { background: var(--cs-btn); color: var(--cs-fg); }
+.cs-rail-item:hover .cs-rail-dash { opacity: 1; }
+.cs-rail-item:focus-visible { outline: 2px solid #10a37f; outline-offset: 1px; }
+
+/* Per-turn controls in edit mode */
+body.cs-editing ol[data-conversation-transcript] > li {
+  position: relative; outline: 1px dashed var(--cs-line); outline-offset: 10px; border-radius: 6px; margin-top: 46px !important;
+}
+body.cs-editing ol[data-conversation-transcript] > li.cs-selected { background: var(--cs-sel); outline-color: #10a37f; }
+/* Zero-height sticky strip: buttons sit just above each message and follow you while you scroll through a long answer. */
+.cs-turn-ctl {
+  position: sticky; top: 104px; height: 0; display: flex; justify-content: flex-end; align-items: flex-start; gap: 6px; z-index: 5;
+  font: 12px/1 ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif; color: var(--cs-fg);
+  user-select: none; -webkit-user-select: none;
+}
+.cs-turn-ctl > * { transform: translateY(-42px); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08); }
+body.cs-editing ol[data-conversation-transcript][contenteditable='true'] { outline: none; caret-color: #10a37f; }
+body.cs-editing ol[data-conversation-transcript] img { cursor: pointer; }
+body.cs-editing [data-cs-quiz] { outline: 1px dashed var(--cs-line); outline-offset: 4px; }
+.cs-turn-ctl button, .cs-turn-ctl .cs-chk {
+  appearance: none; border: 1px solid var(--cs-line); background: var(--cs-menu); color: var(--cs-fg); border-radius: 999px;
+  height: 28px; padding: 0 10px; font: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+}
+.cs-turn-ctl button:hover { border-color: var(--cs-danger); color: var(--cs-danger); }
+.cs-turn-ctl .cs-chk { cursor: pointer; }
+.cs-turn-ctl .cs-chk span { font-weight: 600; }
+
+@media (max-width: 760px) {
+  .cs-btn span, .cs-sub { display: none; }
+  .cs-btn { padding: 0 10px; }
+  .cs-rail { right: 2px; }
+  .cs-rail-item { max-width: calc(100vw - 40px); }
+}
+@media print {
+  [data-cs-ui] { display: none !important; }
+  body.cs-has-bar { padding-top: 0 !important; }
+}
