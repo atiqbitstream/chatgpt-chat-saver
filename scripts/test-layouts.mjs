@@ -18,6 +18,8 @@ const CASES = [
   { file: 'c/app-2026-virtualised.html', layout: 'generic:data-conversation-role', messages: 60, questions: 30 },
   { file: 'c/unknown-layout.html', layout: 'page', messages: 1, questions: 0 },
   { file: 'c/app-2026-one-turn-mounted.html', layout: 'generic:data-conversation-role', messages: 24, questions: 12, column: 768, bubbleRight: true, answers: 12, bubblePad: 20, font: true },
+  // 80 turns (+ a second assistant message in every 7th turn), lazy-loaded history, virtualised, wrong height estimates
+  { file: 'c/app-2026-long-lazy-history.html', layout: 'generic:data-conversation-role', messages: 171, questions: 80, answers: 80, strictOrder: 80 },
   { file: 'c/app-2026-container-width.html', layout: 'generic:data-conversation-role', messages: 16, questions: 8, column: 768, bubbleRight: true },
 ];
 let failures = 0;
@@ -25,7 +27,7 @@ const check = (ok, what) => (ok ? console.log('  ✔', what) : (failures++, cons
 const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'cs-layouts-'));
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  headless: true, pipe: true, userDataDir: profile, defaultViewport: { width: 1600, height: 900 },
+  headless: true, pipe: true, protocolTimeout: 900000, userDataDir: profile, defaultViewport: { width: 1600, height: 900 },
 });
 try {
   for (const c of CASES) {
@@ -45,6 +47,12 @@ try {
     if (c.font) check(/@font-face[^}]*url\("file:\/\/[^"]*fonts\/fixture-sans\.woff2"\)/.test(data.css), 'font file links made absolute (so they can be embedded)');
     check(!/<textarea|You said:|aria-label="(Copy|Edit message|Good response)"/.test(html), 'composer, screen-reader labels and action buttons removed');
     const nums = [...html.matchAll(/Question (\d+):/g)].map((m) => +m[1]);
+    if (c.strictOrder) {
+      const want = Array.from({ length: c.strictOrder }, (_, i) => i + 1).join(',');
+      check(nums.join(',') === want, `every question 1..${c.strictOrder} present exactly once, in order (got ${nums.length}: first ${nums.slice(0, 3)}…, last …${nums.slice(-3)})`);
+      const tools = [...html.matchAll(/Tool step for turn (\d+)/g)].length;
+      check(tools === Math.floor(c.strictOrder / 7), `both answer messages kept in two-message turns (${tools}/${Math.floor(c.strictOrder / 7)})`);
+    }
     check(nums.every((n, i) => i === 0 || n > nums[i - 1]), 'messages in conversation order');
     const out = await browser.newPage();
     await out.setContent(html, { waitUntil: 'load' });

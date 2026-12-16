@@ -1,0 +1,76 @@
+<!doctype html><html><head><title>Long chat fixture</title><style>
+html,body{margin:0;height:100%;background:#fff;color:#0d0d0d;font:16px system-ui}
+.app{container-type:inline-size;container-name:thread;height:100vh;overflow-y:auto;overflow-anchor:auto}
+@container thread (min-width: 800px) { .col{max-width:48rem;margin-inline:auto} .gutter{padding-inline:24px} .app .bubble{padding:10px 20px;border-radius:22px} }
+.app .umsg{display:flex;justify-content:flex-end}
+.bubble{background:#e8f0fe;max-width:70%}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+.loader{height:40px}
+</style></head><body><div class="app"><main><div class="thread"></div><form><textarea></textarea></form></main></div>
+<script>
+// A realistic long ChatGPT thread:
+//  - 80 turns, but only the newest 30 are loaded; reaching the top loads 25 older ones after 900 ms (history paging)
+//  - virtualised: only turns within ~1 screen of the viewport are mounted; others are placeholders with an
+//    ESTIMATED height (300px) that is wrong for most turns (real answers are 150-2200px tall)
+//  - answers draw 300 ms after mounting; every 7th turn has two assistant messages (tool + answer)
+//  - the message id lives on a descendant of the assistant message; the turn key is shared by both halves
+const TOTAL = 80, app = document.querySelector('.app'), thread = document.querySelector('.thread');
+let loadedFrom = TOTAL - 30, loading = false;
+const realH = new Map();
+const paras = (i) => 1 + ((i * 7) % 11);
+function body(i) {
+  const extra = i % 7 === 0 ? `<div data-conversation-role="assistant"><div data-dil-response="" data-dil-message-id="t-${i}tool"></div></div>` : '';
+  return `<div class="gutter"><div class="col">
+<div class="umsg" data-conversation-role="user"><span class="sr-only">You said:</span><div data-user-message-bubble="" class="bubble" data-chatgpt-selection-message-id="u-${i}abc">Question ${i}: tell me about step ${i}</div></div>
+${extra}<div data-conversation-role="assistant" data-response-body=""><h6 class="sr-only">ChatGPT said:</h6><div data-dil-response="" data-dil-message-id="a-${i}xyz"></div></div></div></div>`;
+}
+function fill(t) {
+  const i = +t.dataset.i;
+  for (const d of t.querySelectorAll('[data-dil-message-id]')) {
+    if (d.firstChild) continue;
+    d.innerHTML = d.dataset.dilMessageId.startsWith('t-')
+      ? `<p>Tool step for turn ${i}: searched the docs.</p>`
+      : `<p>Answer ${i}: the driver sits between your program and the GPU.</p>` + Array.from({ length: paras(i) }, (_, k) => `<p>Detail ${k + 1} of answer ${i}. ${'Lorem ipsum dolor sit amet. '.repeat(6)}</p>`).join('');
+  }
+}
+function turnEl(i) {
+  const t = document.createElement('section');
+  t.className = 'turn'; t.dataset.i = i; t.setAttribute('data-turn-key', 'tk' + i); t.setAttribute('data-virtualized-turn', '');
+  t.style.height = (realH.get(i) || 300) + 'px';
+  return t;
+}
+function render() {
+  thread.innerHTML = '';
+  if (loadedFrom > 1) { const l = document.createElement('div'); l.className = 'loader'; thread.appendChild(l); }
+  for (let i = loadedFrom; i <= TOTAL; i++) thread.appendChild(turnEl(i));
+}
+function virt() {
+  const vh = innerHeight;
+  for (const t of thread.querySelectorAll('.turn')) {
+    const r = t.getBoundingClientRect(), near = r.bottom > -vh && r.top < vh * 2;
+    if (near && !t.firstElementChild) {
+      t.innerHTML = body(t.dataset.i); t.style.height = '';
+      setTimeout(() => { fill(t); realH.set(+t.dataset.i, t.offsetHeight); }, 300);
+    } else if (!near && t.firstElementChild) {
+      realH.set(+t.dataset.i, t.offsetHeight); t.style.height = t.offsetHeight + 'px'; t.innerHTML = '';
+    }
+  }
+  if (app.scrollTop < 50 && loadedFrom > 1 && !loading) {
+    loading = true;
+    setTimeout(() => {
+      const before = app.scrollHeight, top = app.scrollTop;
+      const from = Math.max(1, loadedFrom - 25);
+      const frag = document.createDocumentFragment();
+      for (let i = from; i < loadedFrom; i++) frag.appendChild(turnEl(i));
+      const loader = thread.querySelector('.loader');
+      thread.insertBefore(frag, loader ? loader.nextSibling : thread.firstChild);
+      loadedFrom = from;
+      if (loadedFrom <= 1) loader && loader.remove();
+      app.scrollTop = top + (app.scrollHeight - before); // keep the view still, like a chat app
+      loading = false; virt();
+    }, 900);
+  }
+}
+render(); app.scrollTop = app.scrollHeight; virt();
+app.addEventListener('scroll', virt);
+</script></body></html>

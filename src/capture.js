@@ -96,8 +96,9 @@ async function captureChatGPTShare(opts = {}) {
   const serial = (el) => clean(el.cloneNode(true)).outerHTML;
   // How much real content a message holds: visible text (without screen-reader labels or buttons) plus media.
   const contentSize = (el) => {
-    const c = clean(el.cloneNode(true), true);
-    return (c.textContent || '').replace(/\s+/g, ' ').trim().length + c.querySelectorAll('img, canvas, video, table, pre').length * 50;
+    let n = (el.textContent || '').trim().length;
+    for (const x of el.querySelectorAll('.sr-only, button, [aria-hidden="true"]')) n -= (x.textContent || '').trim().length;
+    return Math.max(0, n) + el.querySelectorAll('img, canvas, video, table, pre').length * 50;
   };
 
   // ---------- quizzes: radio-groups that share a container with a DIL button ----------
@@ -172,8 +173,8 @@ async function captureChatGPTShare(opts = {}) {
       return null;
     };
     let k = fromEl(m);
-    for (let p = m.parentElement; !k && p && p !== scope; p = p.parentElement) k = fromEl(p);
     if (!k) for (const d of m.querySelectorAll('*')) if ((k = fromEl(d))) break;
+    for (let p = m.parentElement; !k && p && p !== scope; p = p.parentElement) k = fromEl(p);
     if (!k) {
       const t = (el.innerText || el.textContent || '').trim();
       let h = 0;
@@ -335,18 +336,41 @@ async function captureChatGPTShare(opts = {}) {
         return;
       }
     }
-    const collect = (scroller) => {
+    // The conversation is assembled as an ORDERED list of message keys. Each look at the page yields the mounted
+    // messages in document order; merge() splices any new ones in right after the last message it already knows,
+    // so order never depends on pixel positions (which drift while ChatGPT measures virtualised turns).
+    const order = [];
+    function merge(keys) {
+      const firstKnown = keys.findIndex((k) => order.includes(k));
+      if (firstKnown < 0) return void order.push(...keys); // all new: they come after everything seen so far
+      let at = order.indexOf(keys[firstKnown]);
+      const before = keys.slice(0, firstKnown); // new messages above the first known one go right before it
+      order.splice(at, 0, ...before);
+      at += before.length;
+      for (let j = firstKnown + 1; j < keys.length; j++) {
+        const i = order.indexOf(keys[j]);
+        if (i >= 0) at = i;
+        else order.splice(++at, 0, keys[j]);
+      }
+    }
+    // Capture the messages that are in the page right now; returns their keys in document order.
+    const collect = () => {
       const blocks = findBlocks(roleAttr);
       let lca = blocks.length ? blocks[0].el.parentElement : null;
       while (lca && !blocks.every((b) => lca.contains(b.el))) lca = lca.parentElement;
       if (lca) cssVarsFrom = lca;
+      const seen = new Map();
+      const keys = [];
       for (const b of blocks) {
-        const key = keyOf(b);
+        let key = keyOf(b);
+        const n = (seen.get(key) || 0) + 1; // two messages sharing a turn id stay two messages
+        seen.set(key, n);
+        if (n > 1) key += '#' + n;
+        keys.push(key);
         const size = contentSize(b.el);
         const had = entries.get(key);
         if (had && had.size >= size) continue; // already have this message at least as complete
         if (!had) markQuizzes(b.el, key);
-        const y = had ? had.y : b.el.getBoundingClientRect().top + (scroller ? scroller.scrollTop : 0);
         const raw = b.el.cloneNode(true);
         if (b.role === 'assistant') {
           measureColumn(b);
@@ -364,39 +388,89 @@ async function captureChatGPTShare(opts = {}) {
           w.appendChild(copy);
           copy = w;
         }
-        entries.set(key, { role: b.role, key, y, el: b.el, copy, size });
+        entries.set(key, { role: b.role, key, el: b.el, copy, size });
       }
+      return keys;
     };
+    const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    // Wait until the messages in view have finished drawing (answers render a moment after they mount).
+    async function settleView(ms = 2500) {
+      await frames();
+      await settle(scope, { first: 120, quiet: 120, max: 1500 });
+      for (const end = Date.now() + ms; Date.now() < end; await sleep(80)) {
+        const bs = findBlocks(roleAttr);
+        if (bs.length && bs.every((b) => b.role === 'user' || contentSize(b.el) > 0)) return;
+      }
+    }
     if (kind === 'page') {
       markQuizzes(scope, 'page');
       const copy = clean(scope.cloneNode(true), true);
       copy.querySelectorAll('header, nav, aside').forEach((e) => e.remove());
-      entries.set('page', { role: 'assistant', key: 'page', y: 0, el: scope, copy });
+      entries.set('page', { role: 'assistant', key: 'page', el: scope, copy });
+      order.push('page');
     } else {
       const first = findBlocks(roleAttr);
-      const scroller = scrollerOf(first[0] && first[0].el);
-      if (scroller.scrollHeight > scroller.clientHeight + 10) {
-        // ChatGPT may only keep the turns near the screen in the page (virtualised), so scroll through the thread
-        // once, top to bottom, collecting each message as it appears, then put the scroll position back.
-        const startTop = scroller.scrollTop;
-        const step = Math.max(240, Math.floor(scroller.clientHeight * 0.75));
-        for (let y = 0; Date.now() - t0 < 110000; y += step) {
-          scroller.scrollTop = y;
-          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-          await settle(scope, { first: 150, quiet: 120, max: 2500 });
-          // answers that just came into view may still be drawing
-          for (const tEnd = Date.now() + 4000; Date.now() < tEnd; await sleep(100)) {
-            const vis = findBlocks(roleAttr).filter((b) => b.role === 'assistant');
-            if (vis.every((b) => contentSize(b.el) > 0)) break;
-          }
-          collect(scroller);
-          progress(`Reading the conversation… ${Math.min(100, Math.round(((y + scroller.clientHeight) / scroller.scrollHeight) * 100))}%`);
-          if (y + scroller.clientHeight >= scroller.scrollHeight - 2) break;
+      const sc = scrollerOf(first[0] && first[0].el);
+      if (sc.scrollHeight > sc.clientHeight + 10) {
+        // ChatGPT keeps only the turns near the screen in the page, and long chats load older messages only when
+        // you reach the top. So: (1) go to the top until no more history loads, (2) walk down to the very bottom
+        // in overlapping steps, capturing every message on the way, (3) put the view back where it was.
+        const fromBottom = sc.scrollHeight - sc.scrollTop;
+        const deadline = Date.now() + 10 * 60 * 1000; // safety net only; long chats are expected to finish well before
+        progress('Loading the start of the conversation…');
+        let calm = 0, lastSig = '';
+        while (calm < 2 && Date.now() < deadline) {
+          sc.scrollTop = 0;
+          await frames();
+          await settle(scope, { first: 1000, quiet: 300, max: 4000 });
+          const bs = findBlocks(roleAttr);
+          const sig = sc.scrollHeight + '|' + (bs[0] ? keyOf(bs[0]) : '');
+          if (sig === lastSig && sc.scrollTop === 0) calm++;
+          else [calm, lastSig] = [0, sig];
         }
-        scroller.scrollTop = startTop;
-      } else collect(null);
+        // Walk down. Every accepted view must share a message with the previous one, which proves nothing between
+        // them was skipped. If a step loses contact, retry from the last good position with a smaller step; a view
+        // that still shares nothing after an 80px step is accepted (nothing fits in 80px).
+        const full = Math.max(160, Math.floor(sc.clientHeight * 0.6));
+        const MIN = 80;
+        sc.scrollTop = 0;
+        await settleView();
+        let prev = collect();
+        merge(prev);
+        let pos = sc.scrollTop, step = full, atEnd = 0;
+        while (Date.now() < deadline) {
+          progress(`Reading the conversation… ${Math.min(100, Math.round(((pos + sc.clientHeight) / sc.scrollHeight) * 100))}% (${order.length} messages)`);
+          if (pos + sc.clientHeight >= sc.scrollHeight - 2) {
+            if (++atEnd >= 2) break; // at the bottom twice in a row with nothing new appearing: done
+            await settle(scope, { first: 600, quiet: 200, max: 3000 });
+            await settleView();
+            prev = collect();
+            merge(prev);
+            pos = sc.scrollTop;
+            continue;
+          }
+          atEnd = 0;
+          sc.scrollTop = pos + step;
+          if (sc.scrollTop <= pos) break; // can't move further
+          await settleView();
+          const keys = collect();
+          const touching = keys.some((k) => prev.includes(k));
+          if (!touching && step > MIN) {
+            step = Math.max(MIN, Math.floor(step / 2));
+            continue;
+          }
+          if (keys.length) {
+            merge(keys);
+            prev = keys;
+          }
+          pos = sc.scrollTop;
+          step = Math.min(full, step * 2);
+        }
+        if (Date.now() >= deadline) log('warning: stopped reading after 10 minutes');
+        sc.scrollTop = Math.max(0, sc.scrollHeight - fromBottom);
+      } else collect();
     }
-    turns = [...entries.values()].sort((a, b) => a.y - b.y);
+    turns = order.map((k) => entries.get(k)).filter(Boolean);
     const main = document.createElement('main');
     main.setAttribute('data-cs-layout', kind);
     const cs = getComputedStyle(cssVarsFrom);
