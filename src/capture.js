@@ -94,6 +94,11 @@ async function captureChatGPTShare(opts = {}) {
     return root;
   }
   const serial = (el) => clean(el.cloneNode(true)).outerHTML;
+  // How much real content a message holds: visible text (without screen-reader labels or buttons) plus media.
+  const contentSize = (el) => {
+    const c = clean(el.cloneNode(true), true);
+    return (c.textContent || '').replace(/\s+/g, ' ').trim().length + c.querySelectorAll('img, canvas, video, table, pre').length * 50;
+  };
 
   // ---------- quizzes: radio-groups that share a container with a DIL button ----------
   const quizzes = [];
@@ -184,15 +189,6 @@ async function captureChatGPTShare(opts = {}) {
     }
     return document.scrollingElement || document.documentElement;
   }
-  // Virtualised threads keep empty placeholders (with height) for turns that are off screen.
-  function looksVirtualised(blocks) {
-    if (blocks.length < 2) return false;
-    let lca = blocks[0].el.parentElement;
-    while (lca && !blocks.every((b) => lca.contains(b.el))) lca = lca.parentElement;
-    if (!lca) return false;
-    return [...lca.children].some((c) => !blocks.some((b) => c.contains(b.el)) && !c.querySelector(COMPOSER) && c.getBoundingClientRect().height > 60 && !(c.innerText || '').trim());
-  }
-
   progress('Finding the conversation…');
   const t0 = Date.now();
   const onChat = /\/(c|share)\/|\/g\/[^/]+\/c\//.test(location.pathname);
@@ -220,7 +216,7 @@ async function captureChatGPTShare(opts = {}) {
     return [];
   };
   const answerLength = (t) => {
-    if (kind !== 'octane') return (t.el.innerText || '').trim().length || (t.el.querySelector('img, svg, canvas, video') ? 1 : 0);
+    if (kind !== 'octane') return contentSize(t.el);
     const dil = t.el.querySelector('section[aria-label="DIL content"]');
     const root = t.el.querySelector('[data-assistant-markdown-root]');
     return dil ? dil.innerText.length : root && !root.querySelector('[data-assistant-reasoning-summary]') ? root.innerText.length : 0;
@@ -324,6 +320,11 @@ async function captureChatGPTShare(opts = {}) {
         if (!opaque(getComputedStyle(el).backgroundColor)) continue;
         const twin = follow(raw, pathTo(b.el, el));
         if (!twin) return;
+        const cs = getComputedStyle(el);
+        for (const prop of ['padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'border-top-left-radius', 'border-top-right-radius',
+          'border-bottom-left-radius', 'border-bottom-right-radius', 'background-color', 'color', 'font-family', 'font-size', 'line-height']) {
+          twin.style.setProperty(prop, cs.getPropertyValue(prop));
+        }
         twin.style.setProperty('box-sizing', 'border-box');
         twin.style.setProperty('width', Math.ceil(r.width) + 'px');
         twin.style.setProperty('max-width', '100%');
@@ -341,9 +342,11 @@ async function captureChatGPTShare(opts = {}) {
       if (lca) cssVarsFrom = lca;
       for (const b of blocks) {
         const key = keyOf(b);
-        if (entries.has(key)) continue;
-        markQuizzes(b.el, key);
-        const y = b.el.getBoundingClientRect().top + (scroller ? scroller.scrollTop : 0);
+        const size = contentSize(b.el);
+        const had = entries.get(key);
+        if (had && had.size >= size) continue; // already have this message at least as complete
+        if (!had) markQuizzes(b.el, key);
+        const y = had ? had.y : b.el.getBoundingClientRect().top + (scroller ? scroller.scrollTop : 0);
         const raw = b.el.cloneNode(true);
         if (b.role === 'assistant') {
           measureColumn(b);
@@ -361,7 +364,7 @@ async function captureChatGPTShare(opts = {}) {
           w.appendChild(copy);
           copy = w;
         }
-        entries.set(key, { role: b.role, key, y, el: b.el, copy });
+        entries.set(key, { role: b.role, key, y, el: b.el, copy, size });
       }
     };
     if (kind === 'page') {
@@ -372,14 +375,20 @@ async function captureChatGPTShare(opts = {}) {
     } else {
       const first = findBlocks(roleAttr);
       const scroller = scrollerOf(first[0] && first[0].el);
-      if (looksVirtualised(first) && scroller.scrollHeight > scroller.clientHeight + 10) {
-        // Off-screen turns aren't in the page: scroll through once, top to bottom, collecting each as it appears.
+      if (scroller.scrollHeight > scroller.clientHeight + 10) {
+        // ChatGPT may only keep the turns near the screen in the page (virtualised), so scroll through the thread
+        // once, top to bottom, collecting each message as it appears, then put the scroll position back.
         const startTop = scroller.scrollTop;
         const step = Math.max(240, Math.floor(scroller.clientHeight * 0.75));
         for (let y = 0; Date.now() - t0 < 110000; y += step) {
           scroller.scrollTop = y;
           await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
           await settle(scope, { first: 150, quiet: 120, max: 2500 });
+          // answers that just came into view may still be drawing
+          for (const tEnd = Date.now() + 4000; Date.now() < tEnd; await sleep(100)) {
+            const vis = findBlocks(roleAttr).filter((b) => b.role === 'assistant');
+            if (vis.every((b) => contentSize(b.el) > 0)) break;
+          }
           collect(scroller);
           progress(`Reading the conversation… ${Math.min(100, Math.round(((y + scroller.clientHeight) / scroller.scrollHeight) * 100))}%`);
           if (y + scroller.clientHeight >= scroller.scrollHeight - 2) break;
@@ -392,6 +401,11 @@ async function captureChatGPTShare(opts = {}) {
     main.setAttribute('data-cs-layout', kind);
     const cs = getComputedStyle(cssVarsFrom);
     for (let i = 0; i < cs.length; i++) if (cs[i].startsWith('--')) main.style.setProperty(cs[i], cs.getPropertyValue(cs[i]));
+    const live = getComputedStyle(cssVarsFrom);
+    for (const prop of ['font-family', 'font-size', 'line-height', 'color', 'font-feature-settings', '-webkit-font-smoothing']) {
+      const v = live.getPropertyValue(prop);
+      if (v) main.style.setProperty(prop, v);
+    }
     main.style.setProperty('display', 'block');
     main.style.setProperty('padding', '8px 16px 96px');
     const ol = document.createElement('ol');
@@ -584,9 +598,14 @@ async function captureChatGPTShare(opts = {}) {
       return out;
     }
     let css = '';
+    const absolutise = (text, base) =>
+      text.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (m, q, u) => {
+        if (/^(data:|#)/.test(u)) return m;
+        try { return `url("${new URL(u, base).href}")`; } catch { return m; }
+      });
     for (const sheet of document.styleSheets) {
       try {
-        css += walkRules(sheet.cssRules);
+        css += absolutise(walkRules(sheet.cssRules), sheet.href || location.href);
       } catch (e) {
         log('css sheet unreadable', sheet.href);
       }
@@ -604,7 +623,10 @@ async function captureChatGPTShare(opts = {}) {
     // ---------- images to inline ----------
     const imageUrls = new Set();
     for (const h of htmlStrings) for (const m of h.matchAll(/<img[^>]+src="([^"]+)"/g)) if (!m[1].startsWith('data:')) imageUrls.add(m[1].replace(/&amp;/g, '&'));
-    return { css, sprite, imageUrls: [...imageUrls], kept, dropped };
+    // font files used by @font-face, so they can be embedded for offline use
+    const fontUrls = new Set();
+    for (const ff of css.match(/@font-face\s*\{[^}]*\}/g) || []) for (const m of ff.matchAll(/url\("(https?:[^"]+)"\)/g)) fontUrls.add(m[1]);
+    return { css, sprite, imageUrls: [...imageUrls], fontUrls: [...fontUrls], kept, dropped };
   }
   const quizHTML = () => quizzes.flatMap((q) => [...(q.P || []), ...(q.H || [])]).filter(Boolean);
   const page = {
@@ -622,10 +644,10 @@ async function captureChatGPTShare(opts = {}) {
     const base = collect([transcriptHTML]);
     const quizzesReady = recordAll().then(() => {
       const all = collect([transcriptHTML, ...quizHTML()]);
-      return { quizzes, css: all.css, sprite: all.sprite, imageUrls: all.imageUrls };
+      return { quizzes, css: all.css, sprite: all.sprite, imageUrls: all.imageUrls, fontUrls: all.fontUrls };
     });
     return {
-      ...page, css: base.css, sprite: base.sprite, imageUrls: base.imageUrls,
+      ...page, css: base.css, sprite: base.sprite, imageUrls: base.imageUrls, fontUrls: base.fontUrls,
       quizzes: quizzes.map((q) => ({ id: q.id, messageId: q.messageId, pending: true })),
       quizzesPending: true, quizzesReady,
       stats: { layout: kind + (roleAttr ? ':' + roleAttr : ''), messages: turns.length, quizzes: quizzes.length, cssKept: base.kept, cssDropped: base.dropped },
@@ -634,13 +656,14 @@ async function captureChatGPTShare(opts = {}) {
 
   await recordAll();
   progress('Collecting ChatGPT styles…');
-  const { css, sprite, imageUrls, kept, dropped } = collect([transcriptHTML, ...quizHTML()]);
+  const { css, sprite, imageUrls, fontUrls, kept, dropped } = collect([transcriptHTML, ...quizHTML()]);
   return {
     ...page,
     css,
     sprite,
     quizzes,
     imageUrls,
+    fontUrls,
     stats: { layout: kind + (roleAttr ? ':' + roleAttr : ''), messages: turns.length, quizzes: quizzes.length, cssKept: kept, cssDropped: dropped },
   };
 }

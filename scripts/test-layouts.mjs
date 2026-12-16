@@ -17,6 +17,7 @@ const CASES = [
   { file: 'app-2025.html', layout: 'generic:data-message-author-role', messages: 10, questions: 5 },
   { file: 'c/app-2026-virtualised.html', layout: 'generic:data-conversation-role', messages: 60, questions: 30 },
   { file: 'c/unknown-layout.html', layout: 'page', messages: 1, questions: 0 },
+  { file: 'c/app-2026-one-turn-mounted.html', layout: 'generic:data-conversation-role', messages: 24, questions: 12, column: 768, bubbleRight: true, answers: 12, bubblePad: 20, font: true },
   { file: 'c/app-2026-container-width.html', layout: 'generic:data-conversation-role', messages: 16, questions: 8, column: 768, bubbleRight: true },
 ];
 let failures = 0;
@@ -37,6 +38,11 @@ try {
     check(data.stats.layout === c.layout, `layout detected: ${data.stats.layout} (${ms} ms)`);
     check(data.stats.messages === c.messages, `${data.stats.messages} messages captured`);
     const { html } = globalThis.csPage.buildPage({ data, images: {}, editor });
+    if (c.answers) {
+      const filled = [...html.matchAll(/Answer (\d+): the/g)].length;
+      check(filled === c.answers, `every answer captured with its content (${filled}/${c.answers})`);
+    }
+    if (c.font) check(/@font-face[^}]*url\("file:\/\/[^"]*fonts\/fixture-sans\.woff2"\)/.test(data.css), 'font file links made absolute (so they can be embedded)');
     check(!/<textarea|You said:|aria-label="(Copy|Edit message|Good response)"/.test(html), 'composer, screen-reader labels and action buttons removed');
     const nums = [...html.matchAll(/Question (\d+):/g)].map((m) => +m[1]);
     check(nums.every((n, i) => i === 0 || n > nums[i - 1]), 'messages in conversation order');
@@ -51,11 +57,13 @@ try {
         turns: document.querySelectorAll('ol[data-conversation-transcript] > li').length, rail: document.querySelectorAll('.cs-rail-item').length, bar: !!document.querySelector('.cs-bar'),
         pWidth: pr && Math.round(pr.width), pCentred: pr && Math.abs(pr.left + pr.width / 2 - innerWidth / 2) < 30, pLeft: pr && Math.round(pr.left),
         bubbleRight: br && lr && br.right > lr.right - 30 && br.width < lr.width * 0.8,
+        bubblePad: bubble && parseFloat(getComputedStyle(bubble).paddingLeft),
       };
     });
     check(s.bar && s.turns === c.messages && s.rail === c.questions, `saved page opens in the editor (${s.turns} turns, ${s.rail} questions on the rail)`);
     if (c.column) check(Math.abs(s.pWidth - c.column) < 4 && s.pCentred, `reading column ${s.pWidth}px wide and centred like ChatGPT (expected ${c.column}px)`);
     if (c.bubbleRight) check(s.bubbleRight, 'question bubble right-aligned at its original width');
+    if (c.bubblePad) check(s.bubblePad === c.bubblePad, `question bubble keeps its padding (${s.bubblePad}px), text not cut at the corners`);
     if (s.pLeft != null) check(s.pLeft >= 0, `no text clipped at the left edge (x=${s.pLeft})`);
     await page.close();
     await out.close();

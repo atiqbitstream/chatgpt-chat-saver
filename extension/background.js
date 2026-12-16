@@ -40,7 +40,8 @@ function toBase64(buf) {
 }
 
 // Download every image once, 12 at a time; failures keep the online URL.
-async function fetchImages(urls) {
+const FONT_TYPES = { woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf' };
+async function fetchImages(urls, fonts = false) {
   const images = {};
   const queue = [...new Set(urls)];
   const worker = async () => {
@@ -50,8 +51,9 @@ async function fetchImages(urls) {
         if (u.protocol !== 'https:') continue;
         const res = await fetch(src, { credentials: 'include' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const type = (res.headers.get('content-type') || 'image/png').split(';')[0];
-        if (!type.startsWith('image/')) throw new Error(`not an image (${type})`);
+        let type = (res.headers.get('content-type') || 'image/png').split(';')[0];
+        if (fonts) type = FONT_TYPES[(u.pathname.match(/\.(woff2?|ttf|otf)$/i) || [])[1]?.toLowerCase()] || (type.startsWith('font/') ? type : 'font/woff2');
+        else if (!type.startsWith('image/')) throw new Error(`not an image (${type})`);
         images[src] = `data:${type};base64,${toBase64(await res.arrayBuffer())}`;
       } catch (err) {
         console.warn('chatgpt-saver: image kept online', src.slice(0, 80), err.message);
@@ -101,7 +103,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!sender.tab || !CHATGPT.test(sender.url || sender.tab.url || '')) return false;
   (async () => {
     try {
-      if (msg.type === 'images') sendResponse({ images: await fetchImages(msg.urls || []) });
+      if (msg.type === 'images') sendResponse({ images: await fetchImages(msg.urls || [], !!msg.fonts) });
       else if (msg.type === 'editor') {
         const [js, css] = await Promise.all(['lib/editor.js', 'lib/editor.css'].map(async (f) => (await fetch(chrome.runtime.getURL(f))).text()));
         sendResponse({ js, css });

@@ -139,11 +139,15 @@
       const editorP = chrome.runtime.sendMessage({ type: 'editor' }); // load the editor while capturing
       const data = await captureChatGPTShare({ quiz: true, deferQuizzes: true, progress });
       setStatus(`Downloading ${data.imageUrls.length} image${data.imageUrls.length === 1 ? '' : 's'} for offline use…`);
-      const [{ images = {} } = {}, editor] = await Promise.all([chrome.runtime.sendMessage({ type: 'images', urls: data.imageUrls }), editorP]);
+      const [{ images = {} } = {}, editor, { images: fonts = {} } = {}] = await Promise.all([
+        chrome.runtime.sendMessage({ type: 'images', urls: data.imageUrls }),
+        editorP,
+        chrome.runtime.sendMessage({ type: 'images', urls: data.fontUrls || [], fonts: true }),
+      ]);
       await fetchMissingImages(data.imageUrls, images);
       if (!editor || !editor.js) throw new Error('Extension files are missing (run npm run build:ext and reload the extension).');
       setStatus('Opening the editor…');
-      const { html } = csPage.buildPage({ data, images, editor, extra: { host: 'extension', quizzesPending: !!data.quizzesPending } });
+      const { html } = csPage.buildPage({ data, images, fonts, editor, extra: { host: 'extension', quizzesPending: !!data.quizzesPending } });
 
       const frame = document.createElement('iframe');
       S.frame = frame;
@@ -184,7 +188,7 @@
           console.error('chatgpt-saver: quiz recording failed', err);
         }
         const inline = (list) => list && list.map((h) => h && csPage.inlineImages(h, images));
-        toFrame({ csQuizzes: { css: result.css, sprite: result.sprite, quizzes: result.quizzes.map((q) => ({ ...q, P: inline(q.P), H: inline(q.H) })) } });
+        toFrame({ csQuizzes: { css: result.css && csPage.inlineCssUrls(result.css, fonts), sprite: result.sprite, quizzes: result.quizzes.map((q) => ({ ...q, P: inline(q.P), H: inline(q.H) })) } });
       }
     } catch (err) {
       fail(err);

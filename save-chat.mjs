@@ -193,8 +193,9 @@ async function saveFromUrl() {
 
     log(`→ Downloading ${data.imageUrls.length} images for offline use…`);
     const images = await fetchImages(data.imageUrls);
+    const fonts = await fetchImages(data.fontUrls || []);
 
-    const { html: out, title } = buildPage({ data, images, editor: await readEditor() });
+    const { html: out, title } = buildPage({ data, images, fonts, editor: await readEditor() });
     await fs.mkdir(OUT, { recursive: true });
     const base = opt('--name', slugify(title));
     const htmlPath = path.join(OUT, `${base}.html`);

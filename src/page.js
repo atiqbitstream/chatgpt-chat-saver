@@ -16,8 +16,15 @@
     });
   }
 
-  // data: result of captureChatGPTShare(); editor: { js, css } source text; extra: additional #cs-data fields.
-  function buildPage({ data, images, editor, extra = {} }) {
+  // Replace url("https://…") in CSS with downloaded data URIs (fonts), so the page keeps ChatGPT's font offline.
+  function inlineCssUrls(css, files) {
+    const get = (k) => (files instanceof Map ? files.get(k) : files && files[k]);
+    return css.replace(/url\("(https?:[^"]+)"\)/g, (m, u) => (get(u) ? `url("${get(u)}")` : m));
+  }
+
+  // data: result of captureChatGPTShare(); editor: { js, css } source text; extra: additional #cs-data fields;
+  // fonts: font URL → data URI.
+  function buildPage({ data, images, editor, extra = {}, fonts }) {
     const title = data.title || 'ChatGPT conversation';
     const payload = {
       tool: 'chatgpt-share-saver',
@@ -42,7 +49,7 @@
 <meta name="generator" content="chatgpt-share-saver">
 <title>${escHTML(title)}</title>
 <style id="cs-chatgpt-css">
-${data.css.replace(/<\/style/gi, '<\\/style')}
+${inlineCssUrls(data.css, fonts).replace(/<\/style/gi, '<\\/style')}
 </style>
 <style id="cs-editor-css">
 ${editor.css}
@@ -70,5 +77,5 @@ ${escScript(editor.js)}
       .replace(/[\s_]+/g, '-')
       .slice(0, 80) || 'conversation';
 
-  g.csPage = { escHTML, safeJSON, escScript, inlineImages, buildPage, slugify };
+  g.csPage = { escHTML, safeJSON, escScript, inlineImages, inlineCssUrls, buildPage, slugify };
 })(globalThis);

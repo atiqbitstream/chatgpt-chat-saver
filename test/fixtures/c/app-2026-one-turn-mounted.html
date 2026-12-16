@@ -1,0 +1,41 @@
+<!doctype html><html><head><title>Heavy virtualisation fixture</title><style>
+@font-face { font-family: "FixtureSans"; src: url("fonts/fixture-sans.woff2") format("woff2"); }
+html,body{margin:0;height:100%;background:#fff;color:#0d0d0d;font:16px FixtureSans, system-ui}
+.app{container-type:inline-size;container-name:thread;height:100vh;overflow-y:auto}
+@container thread (min-width: 800px) { .col{max-width:48rem;margin-inline:auto} .gutter{padding-inline:24px} .app .bubble{padding:10px 20px;border-radius:22px} }
+.turn{min-height:700px}
+.app .umsg{display:flex;justify-content:flex-end}
+.bubble{background:#e8f0fe;max-width:70%}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+</style></head><body><div class="app"><main><div class="thread">
+<section class="turn" data-turn-key="tk001" data-virtualized-turn="" data-i="1"></section>
+<section class="turn" data-turn-key="tk002" data-virtualized-turn="" data-i="2"></section>
+<section class="turn" data-turn-key="tk003" data-virtualized-turn="" data-i="3"></section>
+<section class="turn" data-turn-key="tk004" data-virtualized-turn="" data-i="4"></section>
+<section class="turn" data-turn-key="tk005" data-virtualized-turn="" data-i="5"></section>
+<section class="turn" data-turn-key="tk006" data-virtualized-turn="" data-i="6"></section>
+<section class="turn" data-turn-key="tk007" data-virtualized-turn="" data-i="7"></section>
+<section class="turn" data-turn-key="tk008" data-virtualized-turn="" data-i="8"></section>
+<section class="turn" data-turn-key="tk009" data-virtualized-turn="" data-i="9"></section>
+<section class="turn" data-turn-key="tk010" data-virtualized-turn="" data-i="10"></section>
+<section class="turn" data-turn-key="tk011" data-virtualized-turn="" data-i="11"></section>
+<section class="turn" data-turn-key="tk012" data-virtualized-turn="" data-i="12"></section>
+</div><form><textarea></textarea></form></main></div>
+<script>
+// Only the turn nearest the middle of the screen is mounted; its answer draws 400 ms after mounting.
+const app = document.querySelector('.app');
+const body = (i) => `<div class="gutter"><div class="col">
+<div class="umsg" data-conversation-role="user" data-chatgpt-selection-message-id="u-${i}abc"><span class="sr-only">You said:</span><div data-user-message-bubble="" class="bubble">Question ${i}: elaborate this in a very detailed way, skip no part, step by step</div></div>
+<div data-conversation-role="assistant" data-response-body=""><h6 class="sr-only">ChatGPT said:</h6><div data-dil-response="" data-dil-message-id="a-${i}xyz"></div></div></div></div>`;
+function virt() {
+  const mid = innerHeight / 2; let best = null, bd = 1e9;
+  for (const t of document.querySelectorAll('.turn')) { const r = t.getBoundingClientRect(); const d = Math.abs((r.top + r.bottom) / 2 - mid); if (d < bd) { bd = d; best = t; } }
+  for (const t of document.querySelectorAll('.turn')) {
+    if (t === best && !t.firstElementChild) {
+      t.innerHTML = body(t.dataset.i);
+      setTimeout(() => { const d = t.querySelector('[data-dil-response]'); if (d) d.innerHTML = `<p>Answer ${t.dataset.i}: the <b>driver</b> sits between your program and the GPU.</p><p>More detail for answer ${t.dataset.i}.</p>`; }, 400);
+    } else if (t !== best && t.firstElementChild) t.innerHTML = '';
+  }
+}
+app.addEventListener('scroll', virt); virt();
+</script></body></html>
