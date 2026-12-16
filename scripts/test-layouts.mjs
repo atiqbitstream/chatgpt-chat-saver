@@ -20,6 +20,8 @@ const CASES = [
   { file: 'c/app-2026-one-turn-mounted.html', layout: 'generic:data-conversation-role', messages: 24, questions: 12, column: 768, bubbleRight: true, answers: 12, bubblePad: 20, font: true },
   // 80 turns (+ a second assistant message in every 7th turn), lazy-loaded history, virtualised, wrong height estimates
   { file: 'c/app-2026-long-lazy-history.html', layout: 'generic:data-conversation-role', messages: 171, questions: 80, answers: 80, strictOrder: 80 },
+  // ChatGPT-style bubbles: the message box shrinks to the bubble and is pushed right by a parent row
+  { file: 'c/app-2026-bubbles.html', layout: 'generic:data-conversation-role', messages: 8, questions: 4, column: 768, allBubbles: true, darkMode: true },
   { file: 'c/app-2026-container-width.html', layout: 'generic:data-conversation-role', messages: 16, questions: 8, column: 768, bubbleRight: true },
 ];
 let failures = 0;
@@ -66,11 +68,32 @@ try {
         pWidth: pr && Math.round(pr.width), pCentred: pr && Math.abs(pr.left + pr.width / 2 - innerWidth / 2) < 30, pLeft: pr && Math.round(pr.left),
         bubbleRight: br && lr && br.right > lr.right - 30 && br.width < lr.width * 0.8,
         bubblePad: bubble && parseFloat(getComputedStyle(bubble).paddingLeft),
+        bubbles: [...document.querySelectorAll('li[data-message-role="user"]')].map((u) => {
+          const b = u.querySelector('[data-user-message-bubble]') || [...u.querySelectorAll('*')].find((e) => getComputedStyle(e).backgroundColor !== 'rgba(0, 0, 0, 0)');
+          const ur = u.getBoundingClientRect(), r = b.getBoundingClientRect(), cs = getComputedStyle(b);
+          return { right: r.right > ur.right - 30, notFull: r.width <= ur.width * 0.72, pad: parseFloat(cs.paddingLeft), radius: parseFloat(cs.borderTopLeftRadius) };
+        }),
       };
     });
     check(s.bar && s.turns === c.messages && s.rail === c.questions, `saved page opens in the editor (${s.turns} turns, ${s.rail} questions on the rail)`);
     if (c.column) check(Math.abs(s.pWidth - c.column) < 4 && s.pCentred, `reading column ${s.pWidth}px wide and centred like ChatGPT (expected ${c.column}px)`);
     if (c.bubbleRight) check(s.bubbleRight, 'question bubble right-aligned at its original width');
+    if (c.darkMode) {
+      const d = await out.evaluate(async () => {
+        const btn = document.querySelector('[data-act="theme"]');
+        for (let i = 0; i < 3 && document.documentElement.dataset.csTheme !== 'dark'; i++) btn.click();
+        const lum = (c) => { const m = c.match(/[\d.]+/g).map(Number); return 0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2]; };
+        const p = document.querySelector('li[data-message-role="assistant"] p');
+        const b = document.querySelector('[data-user-message-bubble]');
+        return { theme: document.documentElement.dataset.csTheme, text: lum(getComputedStyle(p).color), page: lum(getComputedStyle(document.body).backgroundColor), bubbleText: lum(getComputedStyle(b).color), bubbleBg: lum(getComputedStyle(b).backgroundColor) };
+      });
+      check(d.theme === 'dark' && d.text > 180 && d.page < 60 && d.bubbleText > 180 && d.bubbleBg < 80, `dark theme: light text on dark page and bubbles (text ${d.text | 0}, page ${d.page | 0}, bubble ${d.bubbleText | 0} on ${d.bubbleBg | 0})`);
+    }
+    if (c.allBubbles) {
+      check(s.bubbles.every((b) => b.right), `every question bubble right-aligned, short and long (${s.bubbles.map((b) => (b.right ? '→' : '←')).join(' ')})`);
+      check(s.bubbles.every((b) => b.notFull), 'long questions wrap at ChatGPT\'s bubble width instead of spanning the column');
+      check(s.bubbles.every((b) => b.pad === 16 && b.radius === 18), `bubbles keep ChatGPT's padding and rounded corners (${s.bubbles.map((b) => b.pad + '/' + b.radius).join(' ')})`);
+    }
     if (c.bubblePad) check(s.bubblePad === c.bubblePad, `question bubble keeps its padding (${s.bubblePad}px), text not cut at the corners`);
     if (s.pLeft != null) check(s.pLeft >= 0, `no text clipped at the left edge (x=${s.pLeft})`);
     await page.close();

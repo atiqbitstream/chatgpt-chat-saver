@@ -54,6 +54,32 @@ async function captureChatGPTShare(opts = {}) {
     ].join('\n');
   }
 
+  // Read computed values in BOTH of ChatGPT's themes (it switches with a dark/light class and color-scheme on
+  // <html>), restoring the page straight after, so frozen colours can follow the saved page's theme switch.
+  function inBothThemes(fn) {
+    const h = document.documentElement;
+    const cls = h.getAttribute('class'), st = h.getAttribute('style');
+    const set = (dark) => {
+      h.classList.toggle('dark', dark);
+      h.classList.toggle('light', !dark);
+      h.style.colorScheme = dark ? 'dark' : 'light';
+    };
+    try {
+      set(false);
+      const light = fn();
+      set(true);
+      const dark = fn();
+      return [light, dark];
+    } finally {
+      cls == null ? h.removeAttribute('class') : h.setAttribute('class', cls);
+      st == null ? h.removeAttribute('style') : h.setAttribute('style', st);
+    }
+  }
+  const bothColors = (el, prop) => {
+    const [l, d] = inBothThemes(() => getComputedStyle(el).getPropertyValue(prop));
+    return l === d ? l : `light-dark(${l}, ${d})`;
+  };
+
   // ---------- cleaning ----------
   const DROP = [
     'script', 'template', 'audio', 'noscript', 'link',
@@ -81,6 +107,8 @@ async function captureChatGPTShare(opts = {}) {
     comments.forEach((c) => c.remove());
     for (const el of [root, ...root.querySelectorAll('*')]) {
       for (const a of [...el.attributes]) if (DROP_ATTR.test(a.name) || /^on/i.test(a.name)) el.removeAttribute(a.name);
+      // ChatGPT pins rendered answers to the theme they were drawn in; let them follow the saved page's theme
+      if (el.style && el.style.colorScheme) el.style.removeProperty('color-scheme');
       if (el.tagName === 'IMG') {
         if (el.currentSrc) el.setAttribute('src', el.currentSrc);
         el.setAttribute('loading', 'lazy');
@@ -314,32 +342,67 @@ async function captureChatGPTShare(opts = {}) {
         if (e === b.el) break;
       }
     }
+    // The column-wide box around a message (the reference for "is this pushed to the right?").
+    function columnBox(el) {
+      const need = column >= 320 ? column * 0.9 : 0;
+      for (let e = el.parentElement; e && e !== scope; e = e.parentElement) if (e.getBoundingClientRect().width >= need) return e;
+      return scope;
+    }
+    // Question bubbles: ChatGPT shrinks the message box to the bubble and pushes it right from a parent row, both
+    // via styles the saved copy can't see. So on every shrink-wrapped box from the block down to the bubble, the
+    // live width and right alignment are frozen; the bubble also keeps its padding, corners, font and colours
+    // (colours in both themes).
     function freezeBubble(b, raw) {
-      const mr = b.m.getBoundingClientRect();
+      const ref = columnBox(b.el).getBoundingClientRect();
+      let bubble = null;
       for (const el of [b.m, ...b.m.querySelectorAll('*')]) {
         const r = el.getBoundingClientRect();
-        if (r.width < 40 || r.width > mr.width - 8 || !(el.innerText || '').trim()) continue;
-        if (!opaque(getComputedStyle(el).backgroundColor)) continue;
-        const twin = follow(raw, pathTo(b.el, el));
-        if (!twin) return;
-        const cs = getComputedStyle(el);
-        for (const prop of ['padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'border-top-left-radius', 'border-top-right-radius',
-          'border-bottom-left-radius', 'border-bottom-right-radius', 'background-color', 'color', 'font-family', 'font-size', 'line-height']) {
-          twin.style.setProperty(prop, cs.getPropertyValue(prop));
-        }
+        if (r.width < 40 || !(el.innerText || '').trim()) continue;
+        if (opaque(getComputedStyle(el).backgroundColor)) { bubble = el; break; }
+      }
+      const fix = (live, twin) => {
+        const r = live.getBoundingClientRect();
+        if (r.width >= ref.width - 8) return;
         twin.style.setProperty('box-sizing', 'border-box');
         twin.style.setProperty('width', Math.ceil(r.width) + 'px');
         twin.style.setProperty('max-width', '100%');
-        if (r.right >= mr.right - 24 && r.left > mr.left + 24) {
+        if (r.right >= ref.right - 24 && r.left > ref.left + 24) {
           twin.style.setProperty('margin-left', 'auto');
           twin.style.setProperty('margin-right', '0');
         }
-        return;
+        if (/^inline/.test(getComputedStyle(live).display)) twin.style.setProperty('display', 'block');
+      };
+      const target = bubble || b.m;
+      for (let e = target; e; e = e.parentElement) {
+        const twin = e === b.el ? raw : follow(raw, pathTo(b.el, e));
+        if (twin) fix(e, twin);
+        if (e === b.el) break;
+      }
+      if (!bubble) return;
+      const twin = follow(raw, pathTo(b.el, bubble));
+      const cs = getComputedStyle(bubble);
+      for (const prop of ['padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'border-top-left-radius', 'border-top-right-radius',
+        'border-bottom-left-radius', 'border-bottom-right-radius', 'font-family', 'font-size', 'line-height']) {
+        twin.style.setProperty(prop, cs.getPropertyValue(prop));
+      }
+      twin.style.setProperty('background-color', bothColors(bubble, 'background-color'));
+      twin.style.setProperty('color', bothColors(bubble, 'color'));
+    }
+    // Wrappers above a user block that shrink to it (and are pushed right) get the same treatment.
+    function freezeShellAlign(live, w, ref) {
+      const r = live.getBoundingClientRect();
+      if (r.width >= ref.width - 8) return;
+      w.style.setProperty('box-sizing', 'border-box');
+      w.style.setProperty('width', Math.ceil(r.width) + 'px');
+      w.style.setProperty('max-width', '100%');
+      if (r.right >= ref.right - 24 && r.left > ref.left + 24) {
+        w.style.setProperty('margin-left', 'auto');
+        w.style.setProperty('margin-right', '0');
       }
     }
     // The conversation is assembled as an ORDERED list of message keys. Each look at the page yields the mounted
-    // messages in document order; merge() splices any new ones in right after the last message it already knows,
-    // so order never depends on pixel positions (which drift while ChatGPT measures virtualised turns).
+    // messages in document order; merge() splices any new ones in next to the messages it already knows, so order
+    // never depends on pixel positions (which drift while ChatGPT measures virtualised turns).
     const order = [];
     function merge(keys) {
       const firstKnown = keys.findIndex((k) => order.includes(k));
@@ -360,6 +423,7 @@ async function captureChatGPTShare(opts = {}) {
       let lca = blocks.length ? blocks[0].el.parentElement : null;
       while (lca && !blocks.every((b) => lca.contains(b.el))) lca = lca.parentElement;
       if (lca) cssVarsFrom = lca;
+      for (const b of blocks) if (b.role === 'assistant') measureColumn(b);
       const seen = new Map();
       const keys = [];
       for (const b of blocks) {
@@ -374,7 +438,6 @@ async function captureChatGPTShare(opts = {}) {
         if (!had) markQuizzes(b.el, key);
         const raw = b.el.cloneNode(true);
         if (b.role === 'assistant') {
-          measureColumn(b);
           const p = b.el.querySelector('p');
           if (p) freezeChain(b, raw, p);
           else freezePad(b.el, raw);
@@ -383,9 +446,11 @@ async function captureChatGPTShare(opts = {}) {
           freezePad(b.el, raw);
         }
         let copy = clean(raw, true);
+        const ref = b.role === 'user' ? columnBox(b.el).getBoundingClientRect() : null;
         for (let p = b.el.parentElement; p && lca && p !== lca && p !== scope; p = p.parentElement) {
           const w = shell(p);
           freezePad(p, w);
+          if (ref) freezeShellAlign(p, w, ref);
           w.appendChild(copy);
           copy = w;
         }
@@ -469,15 +534,31 @@ async function captureChatGPTShare(opts = {}) {
         }
         if (Date.now() >= deadline) log('warning: stopped reading after 10 minutes');
         sc.scrollTop = Math.max(0, sc.scrollHeight - fromBottom);
-      } else collect();
+      } else merge(collect());
     }
     turns = order.map((k) => entries.get(k)).filter(Boolean);
     const main = document.createElement('main');
     main.setAttribute('data-cs-layout', kind);
+    // Copy only the variables the thread's own containers define (widths, spacing). Theme variables come from
+    // <html>/<body> rules that are in the saved CSS, so copying their current values would freeze one theme.
     const cs = getComputedStyle(cssVarsFrom);
-    for (let i = 0; i < cs.length; i++) if (cs[i].startsWith('--')) main.style.setProperty(cs[i], cs.getPropertyValue(cs[i]));
+    const rootCs = getComputedStyle(document.documentElement), bodyCs = getComputedStyle(document.body);
+    const [varsL, varsD] = inBothThemes(() => {
+      const o = {};
+      const c2 = getComputedStyle(cssVarsFrom);
+      for (let i = 0; i < c2.length; i++) if (c2[i].startsWith('--')) o[c2[i]] = c2.getPropertyValue(c2[i]);
+      return o;
+    });
+    for (let i = 0; i < cs.length; i++) {
+      const name = cs[i];
+      if (!name.startsWith('--')) continue;
+      const v = cs.getPropertyValue(name);
+      if (v === rootCs.getPropertyValue(name) || v === bodyCs.getPropertyValue(name)) continue; // theme / global
+      if (varsL[name] !== varsD[name]) continue; // differs per theme: leave it to the theme rules
+      main.style.setProperty(name, v);
+    }
     const live = getComputedStyle(cssVarsFrom);
-    for (const prop of ['font-family', 'font-size', 'line-height', 'color', 'font-feature-settings', '-webkit-font-smoothing']) {
+    for (const prop of ['font-family', 'font-size', 'line-height', 'font-feature-settings', '-webkit-font-smoothing']) {
       const v = live.getPropertyValue(prop);
       if (v) main.style.setProperty(prop, v);
     }
@@ -652,6 +733,7 @@ async function captureChatGPTShare(opts = {}) {
     const used = new Set();
     for (const h of htmlStrings) for (const m of h.matchAll(/class="([^"]*)"/g)) m[1].split(/\s+/).forEach((c) => c && used.add(c));
     document.documentElement.classList.forEach((c) => used.add(c));
+    ['dark', 'light'].forEach((c) => used.add(c)); // keep both palettes for the saved page's theme switch
     document.body.classList.forEach((c) => used.add(c));
 
     const stripFn = (sel) => sel.replace(/:(not|has|where|is)\((?:[^()]|\([^()]*\))*\)/g, '');

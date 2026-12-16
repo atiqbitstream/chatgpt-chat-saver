@@ -495,8 +495,19 @@
   try {
     theme = localStorage.getItem('cs-theme') || 'system';
   } catch {}
+  // Logged-in ChatGPT switches palettes with a dark/light class on <html>; keep it in step with the chosen theme.
+  const themeByClass = /(^|\s)(dark|light)(\s|$)/.test(document.documentElement.className);
+  const systemDark = matchMedia('(prefers-color-scheme: dark)');
+  function syncThemeClass() {
+    if (!themeByClass) return;
+    const dark = theme === 'dark' || (theme === 'system' && systemDark.matches);
+    document.documentElement.classList.toggle('dark', dark);
+    document.documentElement.classList.toggle('light', !dark);
+  }
+  systemDark.addEventListener?.('change', () => syncThemeClass());
   function applyTheme() {
     document.documentElement.dataset.csTheme = theme;
+    syncThemeClass();
     $('[data-act="theme"]', ui).title = `Theme: ${theme} (click to change)`;
   }
   applyTheme();

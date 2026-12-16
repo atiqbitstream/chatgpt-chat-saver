@@ -44,7 +44,12 @@
 /* Theming. ChatGPT's CSS uses native light-dark() (driven by color-scheme) plus lightningcss's
    --lightningcss-light/--lightningcss-dark polyfill variables (driven by a prefers-color-scheme media query).
    ChatGPT's runtime pins each answer section to the theme it was rendered in; offline we let it follow the page. */
-section[aria-label='DIL content'] { color-scheme: inherit !important; }
+section[aria-label='DIL content'] {
+  color-scheme: inherit !important;
+  /* the pin also sets the polyfill variables (used by list bullets, prose colour…): inherit those too */
+  --lightningcss-light: inherit !important;
+  --lightningcss-dark: inherit !important;
+}
 :root[data-cs-theme='dark'] { color-scheme: dark !important; --lightningcss-light: ; --lightningcss-dark: initial; }
 :root[data-cs-theme='light'] { color-scheme: light !important; --lightningcss-light: initial; --lightningcss-dark: ; }
 
