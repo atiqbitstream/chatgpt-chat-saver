@@ -56,13 +56,42 @@ async function captureChatGPTShare(opts = {}) {
 
   // Read computed values in BOTH of ChatGPT's themes (it switches with a dark/light class and color-scheme on
   // <html>), restoring the page straight after, so frozen colours can follow the saved page's theme switch.
+  // A theme can live in three places: a dark/light class (on <html>, <body> or any wrapper of the thread),
+  // color-scheme, and @media (prefers-color-scheme) rules that follow the OS. All three are flipped here.
+  let schemeRules;
+  const schemeMedia = () => schemeRules || (schemeRules = (() => {
+    const out = [];
+    const walk = (rules) => {
+      for (const r of rules) {
+        if (r.media && /prefers-color-scheme/.test(r.media.mediaText)) out.push([r, r.media.mediaText]);
+        if (r.cssRules) walk(r.cssRules);
+      }
+    };
+    for (const s of document.styleSheets) {
+      try { walk(s.cssRules); } catch {}
+    }
+    return out;
+  })());
+  // force @media (prefers-color-scheme: …) to match `dark` (true/false), or restore it (null)
+  const forceSchemeMedia = (dark) => {
+    for (const [r, text] of schemeMedia()) {
+      const t = dark == null ? text : text.replace(/\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)/g, (_, s) => ((s === 'dark') === dark ? '(min-width: 0px)' : '(max-width: -1px)'));
+      if (r.media.mediaText !== t) r.media.mediaText = t;
+    }
+  };
   function inBothThemes(fn) {
-    const h = document.documentElement;
-    const cls = h.getAttribute('class'), st = h.getAttribute('style');
+    const hosts = [...new Set([document.documentElement, document.body, ...document.querySelectorAll('.dark, .light')])]
+      .filter((e) => e === document.documentElement || e === document.body || e.querySelector('main, [data-message-author-role], [data-conversation-role], [data-message-role]'));
+    const saved = hosts.map((e) => [e, e.getAttribute('class'), e.getAttribute('style')]);
     const set = (dark) => {
-      h.classList.toggle('dark', dark);
-      h.classList.toggle('light', !dark);
-      h.style.colorScheme = dark ? 'dark' : 'light';
+      for (const e of hosts) {
+        if (e === document.documentElement || /(^|\s)(dark|light)(\s|$)/.test(e.className)) {
+          e.classList.toggle('dark', dark);
+          e.classList.toggle('light', !dark);
+        }
+      }
+      document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+      forceSchemeMedia(dark);
     };
     try {
       set(false);
@@ -71,8 +100,11 @@ async function captureChatGPTShare(opts = {}) {
       const dark = fn();
       return [light, dark];
     } finally {
-      cls == null ? h.removeAttribute('class') : h.setAttribute('class', cls);
-      st == null ? h.removeAttribute('style') : h.setAttribute('style', st);
+      for (const [e, cls, st] of saved) {
+        cls == null ? e.removeAttribute('class') : e.setAttribute('class', cls);
+        st == null ? e.removeAttribute('style') : e.setAttribute('style', st);
+      }
+      forceSchemeMedia(null);
     }
   }
   const bothColors = (el, prop) => {

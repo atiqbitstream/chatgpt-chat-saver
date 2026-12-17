@@ -22,6 +22,8 @@ const CASES = [
   { file: 'c/app-2026-long-lazy-history.html', layout: 'generic:data-conversation-role', messages: 171, questions: 80, answers: 80, strictOrder: 80 },
   // ChatGPT-style bubbles: the message box shrinks to the bubble and is pushed right by a parent row
   { file: 'c/app-2026-bubbles.html', layout: 'generic:data-conversation-role', messages: 8, questions: 4, column: 768, allBubbles: true, darkMode: true },
+  // captured in dark mode (dark class on <html> and a wrapper, OS-dark media rules): Light must give dark text
+  { file: 'c/app-2026-dark-capture.html', layout: 'generic:data-conversation-role', messages: 8, questions: 4, column: 768, allBubbles: true, darkMode: true, lightMode: true, osDark: true },
   { file: 'c/app-2026-container-width.html', layout: 'generic:data-conversation-role', messages: 16, questions: 8, column: 768, bubbleRight: true },
 ];
 let failures = 0;
@@ -35,6 +37,7 @@ try {
   for (const c of CASES) {
     console.log(c.file);
     const page = await browser.newPage();
+    if (c.osDark) await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
     await page.goto(pathToFileURL(path.join(FIX, c.file)).href);
     const t = Date.now();
     const data = await page.evaluate(`(${capture})({})`);
@@ -57,6 +60,7 @@ try {
     }
     check(nums.every((n, i) => i === 0 || n > nums[i - 1]), 'messages in conversation order');
     const out = await browser.newPage();
+    if (c.osDark) await out.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
     await out.setContent(html, { waitUntil: 'load' });
     const s = await out.evaluate(() => {
       const p = document.querySelector('li[data-message-role="assistant"] p');
@@ -88,6 +92,18 @@ try {
         return { theme: document.documentElement.dataset.csTheme, text: lum(getComputedStyle(p).color), page: lum(getComputedStyle(document.body).backgroundColor), bubbleText: lum(getComputedStyle(b).color), bubbleBg: lum(getComputedStyle(b).backgroundColor) };
       });
       check(d.theme === 'dark' && d.text > 180 && d.page < 60 && d.bubbleText > 180 && d.bubbleBg < 80, `dark theme: light text on dark page and bubbles (text ${d.text | 0}, page ${d.page | 0}, bubble ${d.bubbleText | 0} on ${d.bubbleBg | 0})`);
+    }
+    if (c.lightMode) {
+      const d = await out.evaluate(async () => {
+        const btn = document.querySelector('[data-act="theme"]');
+        for (let i = 0; i < 3 && document.documentElement.dataset.csTheme !== 'light'; i++) btn.click();
+        const lum = (c) => { const m = c.match(/[\d.]+/g).map(Number); return 0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2]; };
+        const p = document.querySelector('li[data-message-role="assistant"] p');
+        const h = document.querySelector('li[data-message-role="assistant"] h3');
+        const b = document.querySelector('[data-user-message-bubble]');
+        return { theme: document.documentElement.dataset.csTheme, text: lum(getComputedStyle(p).color), head: lum(getComputedStyle(h).color), page: lum(getComputedStyle(document.body).backgroundColor), bubbleText: lum(getComputedStyle(b).color), bubbleBg: lum(getComputedStyle(b).backgroundColor) };
+      });
+      check(d.theme === 'light' && d.text < 80 && d.head < 80 && d.page > 200 && d.bubbleText < 80 && d.bubbleBg > 180, `light theme on a chat saved in dark: dark text on light page and bubbles (text ${d.text | 0}, heading ${d.head | 0}, page ${d.page | 0}, bubble ${d.bubbleText | 0} on ${d.bubbleBg | 0})`);
     }
     if (c.allBubbles) {
       check(s.bubbles.every((b) => b.right), `every question bubble right-aligned, short and long (${s.bubbles.map((b) => (b.right ? '→' : '←')).join(' ')})`);

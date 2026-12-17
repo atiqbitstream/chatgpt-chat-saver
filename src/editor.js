@@ -495,13 +495,36 @@
     theme = localStorage.getItem('cs-theme') || 'system';
   } catch {}
   // Logged-in ChatGPT switches palettes with a dark/light class on <html>; keep it in step with the chosen theme.
-  const themeByClass = /(^|\s)(dark|light)(\s|$)/.test(document.documentElement.className);
+  // The class can also sit on <body> or a wrapper of the thread, so every such host follows the chosen theme.
+  const isThemeHost = (e) => /(^|\s)(dark|light)(\s|$)/.test(e.className) &&
+    (e === document.documentElement || e === document.body || !!e.querySelector('[data-message-role]'));
+  const themeHosts = [...document.querySelectorAll('.dark, .light')].filter(isThemeHost);
+  if (isThemeHost(document.documentElement) && !themeHosts.includes(document.documentElement)) themeHosts.push(document.documentElement);
   const systemDark = matchMedia('(prefers-color-scheme: dark)');
+  // ChatGPT's CSS may also switch palettes with @media (prefers-color-scheme), which follows the OS, not our
+  // theme button. For an explicit Light/Dark choice those rules are forced on or off (CSSOM only: the <style>
+  // text, and so the saved file, keeps the original rules).
+  const schemeRules = [];
+  for (const s of document.styleSheets) {
+    if (s.ownerNode?.id === 'cs-editor-css') continue;
+    const walk = (rules) => {
+      for (const r of rules) {
+        if (r.media && /prefers-color-scheme/.test(r.media.mediaText)) schemeRules.push([r, r.media.mediaText]);
+        if (r.cssRules) walk(r.cssRules);
+      }
+    };
+    try { walk(s.cssRules); } catch {}
+  }
   function syncThemeClass() {
-    if (!themeByClass) return;
     const dark = theme === 'dark' || (theme === 'system' && systemDark.matches);
-    document.documentElement.classList.toggle('dark', dark);
-    document.documentElement.classList.toggle('light', !dark);
+    for (const e of themeHosts) {
+      e.classList.toggle('dark', dark);
+      e.classList.toggle('light', !dark);
+    }
+    for (const [r, text] of schemeRules) {
+      const t = theme === 'system' ? text : text.replace(/\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)/g, (_, s) => ((s === 'dark') === dark ? '(min-width: 0px)' : '(max-width: -1px)'));
+      r.media.mediaText = t;
+    }
   }
   systemDark.addEventListener?.('change', () => syncThemeClass());
   function applyTheme() {
