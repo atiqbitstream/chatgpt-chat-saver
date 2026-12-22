@@ -527,13 +527,86 @@
       r.media.mediaText = t;
     }
   }
-  systemDark.addEventListener?.('change', () => syncThemeClass());
+  systemDark.addEventListener?.('change', () => { syncThemeClass(); fixContrast(); });
+  // Safety net, whatever theming trick a ChatGPT page uses (theme classes, OS media rules, colours its runtime
+  // wrote inline for the theme it was captured in…): after every theme change, any transcript text that is
+  // nearly invisible on its real background gets its lightness mirrored (light grey → dark grey, white → near
+  // black), which keeps ChatGPT's text hierarchy. Overrides live in an editor-only stylesheet + data-cs-c
+  // markers, both removed when saving.
+  const contrastSheet = document.createElement('style');
+  contrastSheet.setAttribute('data-cs-ui', '');
+  document.head.appendChild(contrastSheet);
+  const rgba = (c) => {
+    const m = (c || '').match(/[\d.]+/g);
+    if (!m || m.length < 3) return null;
+    const v = m.map(Number);
+    if (/^color\(srgb/.test(c)) return [v[0] * 255, v[1] * 255, v[2] * 255, v.length > 3 ? v[3] : 1];
+    return [v[0], v[1], v[2], v.length > 3 ? v[3] : 1];
+  };
+  const relLum = ([r, g, b]) => {
+    const f = (x) => ((x /= 255) <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  };
+  const ratio = (a, b) => {
+    const [x, y] = [relLum(a), relLum(b)].sort((p, q) => q - p);
+    return (x + 0.05) / (y + 0.05);
+  };
+  const blend = (fg, bg) => [0, 1, 2].map((i) => fg[i] * fg[3] + bg[i] * (1 - fg[3]));
+  function mirrorLightness([r, g, b]) {
+    r /= 255; g /= 255; b /= 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+    let h = 0, s = 0;
+    if (d) {
+      s = d / (1 - Math.abs(2 * l - 1));
+      h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    }
+    const L = 1 - l, C = (1 - Math.abs(2 * L - 1)) * s, X = C * (1 - Math.abs(((h % 6) + 6) % 6 % 2 - 1)), m = L - C / 2;
+    const [a, bb, c] = [[C, X, 0], [X, C, 0], [0, C, X], [0, X, C], [X, 0, C], [C, 0, X]][Math.floor(((h % 6) + 6) % 6) % 6];
+    return [a + m, bb + m, c + m].map((v) => Math.round(v * 255));
+  }
+  function bgOf(el, fallback) {
+    for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
+      const cs = getComputedStyle(e);
+      const c = rgba(cs.backgroundColor);
+      if (c && c[3] > 0.5) return c;
+      if (cs.backgroundImage !== 'none' && e !== document.body && e !== document.documentElement) return null; // text over a picture: can't judge
+    }
+    return fallback;
+  }
+  function fixContrast() {
+    const ol = document.querySelector(TRANSCRIPT);
+    if (!ol) return;
+    contrastSheet.textContent = '';
+    document.querySelectorAll('[data-cs-c]').forEach((e) => e.removeAttribute('data-cs-c'));
+    const page = bgOf(document.body, null) || bgOf(document.documentElement, null) || [255, 255, 255, 1];
+    const rules = new Map();
+    for (const el of ol.querySelectorAll('*')) {
+      if (el.closest('svg')) continue;
+      if (![...el.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim())) continue;
+      const cs = getComputedStyle(el);
+      if (cs.visibility === 'hidden' || cs.display === 'none') continue;
+      const fg = rgba(cs.color);
+      if (!fg || fg[3] === 0) continue;
+      const bg = bgOf(el, page);
+      if (!bg) continue;
+      const solid = blend(fg, bg);
+      if (ratio(solid, bg) >= 2.2) continue;
+      let fix = mirrorLightness(solid);
+      if (ratio(fix, bg) < 3) fix = relLum(bg) > 0.4 ? [13, 13, 13] : [236, 236, 236];
+      const color = `rgb(${fix.join(', ')})`;
+      if (!rules.has(color)) rules.set(color, rules.size);
+      el.setAttribute('data-cs-c', rules.get(color));
+    }
+    contrastSheet.textContent = [...rules].map(([c, i]) => `[data-cs-c="${i}"]{color:${c} !important}`).join('\n');
+  }
   function applyTheme() {
     document.documentElement.dataset.csTheme = theme;
     syncThemeClass();
+    fixContrast();
     $('[data-act="theme"]', ui).title = `Theme: ${theme} (click to change)`;
   }
   applyTheme();
+  addEventListener('load', fixContrast, { once: true }); // fonts/CSS that finished late
 
   ui.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-act]');
@@ -614,6 +687,7 @@
     const doc = document.documentElement.cloneNode(true);
     doc.querySelectorAll('[data-cs-ui]').forEach((e) => e.remove());
     doc.querySelectorAll('.cs-selected').forEach((e) => e.classList.remove('cs-selected'));
+    doc.querySelectorAll('[data-cs-c]').forEach((e) => e.removeAttribute('data-cs-c'));
     const ol = doc.querySelector(TRANSCRIPT);
     if (ol) ['contenteditable', 'spellcheck'].forEach((a) => ol.removeAttribute(a));
     doc.querySelectorAll('[data-cs-quiz][contenteditable]').forEach((q) => q.removeAttribute('contenteditable'));

@@ -101,9 +101,13 @@ try {
         const p = document.querySelector('li[data-message-role="assistant"] p');
         const h = document.querySelector('li[data-message-role="assistant"] h3');
         const b = document.querySelector('[data-user-message-bubble]');
-        return { theme: document.documentElement.dataset.csTheme, text: lum(getComputedStyle(p).color), head: lum(getComputedStyle(h).color), page: lum(getComputedStyle(document.body).backgroundColor), bubbleText: lum(getComputedStyle(b).color), bubbleBg: lum(getComputedStyle(b).backgroundColor) };
+        const inl = [...document.querySelectorAll('p')].find((e) => e.textContent.startsWith('Widget note'));
+        const cap = [...document.querySelectorAll('p')].find((e) => e.textContent.startsWith('Secondary caption'));
+        return { inline: lum(getComputedStyle(inl).color), caption: lum(getComputedStyle(cap).color), theme: document.documentElement.dataset.csTheme, text: lum(getComputedStyle(p).color), head: lum(getComputedStyle(h).color), page: lum(getComputedStyle(document.body).backgroundColor), bubbleText: lum(getComputedStyle(b).color), bubbleBg: lum(getComputedStyle(b).backgroundColor) };
       });
       check(d.theme === 'light' && d.text < 80 && d.head < 80 && d.page > 200 && d.bubbleText < 80 && d.bubbleBg > 180, `light theme on a chat saved in dark: dark text on light page and bubbles (text ${d.text | 0}, heading ${d.head | 0}, page ${d.page | 0}, bubble ${d.bubbleText | 0} on ${d.bubbleBg | 0})`);
+      check(d.inline < 80, `text whose colour ChatGPT wrote inline for dark is made readable in light (${d.inline | 0})`);
+      check(d.caption > 120 && d.caption < 170, `readable grey text is left as ChatGPT drew it (${d.caption | 0})`);
     }
     if (c.allBubbles) {
       check(s.bubbles.every((b) => b.right), `every question bubble right-aligned, short and long (${s.bubbles.map((b) => (b.right ? '→' : '←')).join(' ')})`);
