@@ -79,9 +79,25 @@ async function captureChatGPTShare(opts = {}) {
       if (r.media.mediaText !== t) r.media.mediaText = t;
     }
   };
+  const THREAD = 'main, [data-message-author-role], [data-conversation-role], [data-message-role]';
+  // The theme the page is showing right now. ChatGPT stamps it as a dark/light class on <html> and also on
+  // wrappers inside messages; in a saved copy those stamps must go, or that content stays in this theme forever.
+  const captureTheme = (() => {
+    const h = document.documentElement.classList;
+    if (h.contains('dark')) return 'dark';
+    if (h.contains('light')) return 'light';
+    const c = (getComputedStyle(document.body).backgroundColor.match(/[\d.]+/g) || [255, 255, 255]).map(Number);
+    return c.length > 3 && c[3] === 0 ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] < 128 ? 'dark' : 'light');
+  })();
+  const unstampTheme = (el) => {
+    if (el.classList && el.classList.contains(captureTheme)) {
+      el.classList.remove(captureTheme);
+      if (!el.getAttribute('class')) el.removeAttribute('class');
+    }
+  };
   function inBothThemes(fn) {
     const hosts = [...new Set([document.documentElement, document.body, ...document.querySelectorAll('.dark, .light')])]
-      .filter((e) => e === document.documentElement || e === document.body || e.querySelector('main, [data-message-author-role], [data-conversation-role], [data-message-role]'));
+      .filter((e) => e === document.documentElement || e === document.body || e.querySelector(THREAD) || e.closest(THREAD));
     const saved = hosts.map((e) => [e, e.getAttribute('class'), e.getAttribute('style')]);
     const set = (dark) => {
       for (const e of hosts) {
@@ -141,6 +157,7 @@ async function captureChatGPTShare(opts = {}) {
       for (const a of [...el.attributes]) if (DROP_ATTR.test(a.name) || /^on/i.test(a.name)) el.removeAttribute(a.name);
       // ChatGPT pins rendered answers to the theme they were drawn in; let them follow the saved page's theme
       if (el.style && el.style.colorScheme) el.style.removeProperty('color-scheme');
+      unstampTheme(el);
       if (el.tagName === 'IMG') {
         if (el.currentSrc) el.setAttribute('src', el.currentSrc);
         el.setAttribute('loading', 'lazy');
@@ -328,6 +345,7 @@ async function captureChatGPTShare(opts = {}) {
     const shell = (el) => {
       const c = el.cloneNode(false);
       for (const a of [...c.attributes]) if (DROP_ATTR.test(a.name) || a.name === 'id' || /^on/i.test(a.name)) c.removeAttribute(a.name);
+      unstampTheme(c);
       SIZE_PROPS.forEach((p) => c.style && c.style.removeProperty(p));
       // wrappers size to their content (class-based placeholder/min heights would leave big gaps)
       c.style.setProperty('height', 'auto');
