@@ -37,6 +37,8 @@ const CASES = [
   // heavy answers that take longer to draw than they stay on screen during the walk (must be revisited)
   { file: 'c/app-2026-slow-answers.html', layout: 'generic:data-conversation-role', messages: 24, questions: 12, answers: 12, filledQuestions: 12 },
   // share page that swaps off-screen questions for empty spacers and pins itself to the bottom
+  // answers holding contenteditable code editors (not the chat's input box) must be saved whole, code included
+  { file: 'c/app-2026-code-editors.html', layout: 'generic:data-conversation-role', messages: 24, questions: 12, answers: 12, mustContain: ['CODE_LINE_1', 'CODE_LINE_5', 'CODE_LINE_8'], mustNotContain: ['Ask anything', 'contenteditable'] },
   { file: 'c/share-2026-spacers.html', layout: 'octane', messages: 20, questions: 10, answers: 10, filledQuestions: 10 },
   { file: 'c/app-2026-container-width.html', layout: 'generic:data-conversation-role', messages: 16, questions: 8, column: 768, bubbleRight: true },
 ];
@@ -63,6 +65,8 @@ try {
       const filled = [...html.matchAll(/Answer (\d+): the/g)].length;
       check(filled === c.answers, `every answer captured with its content (${filled}/${c.answers})`);
     }
+    if (c.mustContain) check(c.mustContain.every((x) => html.includes(x)), `kept: ${c.mustContain.filter((x) => !html.includes(x)).join(' ') || 'all'}${c.mustContain.some((x) => !html.includes(x)) ? ' MISSING' : ''}`);
+    if (c.mustNotContain) { const body = data.snapshot || data.main || html.slice(html.indexOf('<main'), html.indexOf('</main>')); check(body.length > 1000 && !c.mustNotContain.some((x) => body.includes(x)), `(${body.length} chars) left out: ${c.mustNotContain.filter((x) => body.includes(x)).join(' ') || 'all'}${c.mustNotContain.some((x) => body.includes(x)) ? ' STILL THERE' : ''}`); }
     if (c.cssKeeps) check(c.cssKeeps.every((sel) => data.css.includes(sel + ' {')), `CSS rules for escaped class names kept (${c.cssKeeps.filter((sel) => !data.css.includes(sel + ' {')).join(' ') || 'all'}${c.cssKeeps.some((sel) => !data.css.includes(sel + ' {')) ? ' missing' : ''})`);
     if (c.font) check(/@font-face[^}]*url\("file:\/\/[^"]*fonts\/fixture-sans\.woff2"\)/.test(data.css), 'font file links made absolute (so they can be embedded)');
     check(!/<textarea|You said:|aria-label="(Copy|Edit message|Good response)"/.test(html), 'composer, screen-reader labels and action buttons removed');

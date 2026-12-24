@@ -1,0 +1,49 @@
+<!doctype html><html><head><title>Code editor answers fixture</title><style>
+/* Logged-in ChatGPT (Dec 2026, from a user's live page): code blocks inside answers are contenteditable
+   editors (div[contenteditable=true][role=textbox][data-language]). The saver used to take them for the chat's
+   input box, stop the answer block at the hidden "ChatGPT said:" heading and save the answer as blank.
+   Answer 5's editor has no data-language, to test the structural rule on its own. The real input box is a
+   contenteditable outside the thread (not in a form). */
+html,body{margin:0;height:100%;background:#fff;color:#0d0d0d;font:16px system-ui}
+main{height:100vh;display:flex;flex-direction:column}
+.scroller{flex:1;overflow-y:auto}
+.inner{max-width:48rem;margin:0 auto;padding:12px 24px}
+.turn{min-height:420px}
+.bubble{background:#f4f4f4;border-radius:18px;padding:10px 16px;margin-left:auto;width:fit-content;max-width:70%}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+</style></head><body><main><div class="scroller"><div class="thread">
+<div class="turn" data-turn-key="tk001" data-i="1"></div>
+<div class="turn" data-turn-key="tk002" data-i="2"></div>
+<div class="turn" data-turn-key="tk003" data-i="3"></div>
+<div class="turn" data-turn-key="tk004" data-i="4"></div>
+<div class="turn" data-turn-key="tk005" data-i="5"></div>
+<div class="turn" data-turn-key="tk006" data-i="6"></div>
+<div class="turn" data-turn-key="tk007" data-i="7"></div>
+<div class="turn" data-turn-key="tk008" data-i="8"></div>
+<div class="turn" data-turn-key="tk009" data-i="9"></div>
+<div class="turn" data-turn-key="tk010" data-i="10"></div>
+<div class="turn" data-turn-key="tk011" data-i="11"></div>
+<div class="turn" data-turn-key="tk012" data-i="12"></div>
+</div></div><div contenteditable="true" role="textbox" id="prompt-textarea">Ask anything</div></main>
+<script>
+const sc = document.querySelector('.scroller');
+const user = (i) => `<div data-conversation-role="user" data-chatgpt-selection-message-id="u-${i}"><span class="sr-only">You said:</span><div data-user-message-bubble="" class="bubble">Question ${i}: tell me about layer ${i}</div></div>`;
+const editor = (i, lang) => `<div class="cm"><div spellcheck="false" contenteditable="true" role="textbox" aria-multiline="true"${lang}>print("CODE_LINE_${i}")</div></div>`;
+const code = (i) => (i === 5 ? editor(i, '') : [1, 8].includes(i) ? `<pre>${editor(i, ' data-language="python"')}</pre>` : '');
+const body = (i) => `<div data-response-body="a-${i}"><p>Answer ${i}: the reply about layer ${i}, with every detail.</p>${code(i)}<p>More detail for answer ${i}.</p></div>`;
+function mount(t) {
+  const i = +t.dataset.i;
+  t.innerHTML = `<div class="inner">${user(i)}<div data-turn-response="answer"><div data-final-response="" data-content-search-unit-key="tk${i}:2:assistant"><h4 class="sr-only" data-conversation-role="assistant">ChatGPT said:</h4>${t.hasAttribute('data-slow') ? '' : body(i)}</div></div></div>`;
+  if (t.hasAttribute('data-slow')) t._timer = setTimeout(() => { const f = t.querySelector('[data-final-response]'); if (f) f.insertAdjacentHTML('beforeend', body(i)); }, 7000);
+}
+function virt() {
+  const vh = sc.clientHeight;
+  for (const t of document.querySelectorAll('.turn')) {
+    const r = t.getBoundingClientRect(); const near = r.bottom > 0 && r.top < vh;
+    if (!near && t.firstElementChild) { t.style.height = r.height + 'px'; clearTimeout(t._timer); t.innerHTML = ''; }
+    else if (near && !t.firstElementChild) { t.style.height = ''; mount(t); }
+  }
+}
+sc.addEventListener('scroll', virt); virt();
+sc.scrollTop = sc.scrollHeight; virt();
+</script></body></html>

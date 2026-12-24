@@ -155,7 +155,10 @@ async function captureChatGPTShare(opts = {}) {
   function clean(root, generic = false) {
     root.querySelectorAll(DROP).forEach((e) => e.remove());
     if (generic) {
-      root.querySelectorAll('.sr-only, textarea, form, [contenteditable="true"], [data-testid*="action-button"], [data-testid*="copy-turn"]').forEach((e) => e.remove());
+      // editable boxes inside a message are content (ChatGPT's code blocks are editors): keep them, read-only
+      // (a block never contains the chat's own input box; a whole-page copy drops it with its <form> below)
+      root.querySelectorAll('[contenteditable]').forEach((e) => e.removeAttribute('contenteditable'));
+      root.querySelectorAll('.sr-only, textarea, form, [data-testid*="action-button"], [data-testid*="copy-turn"]').forEach((e) => e.remove());
       root.querySelectorAll('button').forEach((b) => {
         if (b.closest('[data-cs-quiz]')) return;
         if (b.hasAttribute('aria-label') || !(b.textContent || '').trim()) b.remove();
@@ -186,7 +189,8 @@ async function captureChatGPTShare(opts = {}) {
   const serial = (el) => clean(el.cloneNode(true)).outerHTML;
   // How much real content a message holds: visible text (without screen-reader labels or buttons) plus media.
   const contentSize = (el) => {
-    let n = (el.textContent || '').trim().length;
+    // a block that is only a hidden "ChatGPT said:" marker holds nothing yet
+    let n = el.matches('.sr-only') ? 0 : (el.textContent || '').trim().length;
     for (const x of el.querySelectorAll('.sr-only, button, [aria-hidden="true"]')) n -= (x.textContent || '').trim().length;
     return Math.max(0, n) + el.querySelectorAll('img, canvas, video, table, pre').length * 50;
   };
@@ -246,10 +250,22 @@ async function captureChatGPTShare(opts = {}) {
       for (const m of msgs) if (el.contains(m) && ++n > 1) break;
       return n;
     };
+    // Only the chat's own input box stops a block from growing. Answers can hold editable boxes too (ChatGPT's
+    // code blocks are contenteditable editors): an editor is part of a message when its nearest ancestor that
+    // holds any message holds fewer than all of them; the real composer sits beside the whole thread.
+    const composers = [...scope.querySelectorAll(COMPOSER)].filter((c) => {
+      if (c.closest('[data-language], pre, code') || c.querySelector('[data-language]')) return false; // a code editor
+      if (msgs.length < 2) return true;
+      for (let p = c.parentElement; p; p = p.parentElement) {
+        const n = msgs.filter((m) => p.contains(m)).length;
+        if (n) return n === msgs.length;
+      }
+      return true;
+    });
     return msgs.map((m) => {
       let u = m;
       for (let p = u.parentElement; p && p !== scope && p !== document.body && holds(p) === 1; p = p.parentElement) {
-        if ([...p.querySelectorAll(COMPOSER)].some((c) => !u.contains(c))) break;
+        if (composers.some((c) => p.contains(c) && !u.contains(c))) break;
         u = p;
       }
       return { m, el: u, role: (m.getAttribute(attr) || '').toLowerCase() === 'user' ? 'user' : 'assistant' };

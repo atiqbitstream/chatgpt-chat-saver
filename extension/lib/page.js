@@ -47,7 +47,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta name="generator" content="chatgpt-share-saver">
+<meta name="generator" content="chatgpt-share-saver${extra.saver ? ' ' + escHTML(extra.saver) : ''}">
 <title>${escHTML(title)}</title>
 <style id="cs-chatgpt-css">
 ${inlineCssUrls(data.css, fonts).replace(/<\/style/gi, '<\\/style')}

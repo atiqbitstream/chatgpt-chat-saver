@@ -173,7 +173,7 @@
       await fetchMissingImages(data.imageUrls, images);
       if (!editor || !editor.js) throw new Error('Extension files are missing (run npm run build:ext and reload the extension).');
       setStatus('Opening the editor…');
-      const { html } = csPage.buildPage({ data, images, fonts, editor, extra: { host: 'extension', quizzesPending: !!data.quizzesPending, theme: pageDark ? 'dark' : 'light' } });
+      const { html } = csPage.buildPage({ data, images, fonts, editor, extra: { host: 'extension', saver: chrome.runtime.getManifest().version, quizzesPending: !!data.quizzesPending, theme: pageDark ? 'dark' : 'light' } });
 
       const frame = document.createElement('iframe');
       S.frame = frame;
