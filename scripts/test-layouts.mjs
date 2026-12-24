@@ -26,6 +26,8 @@ const CASES = [
   { file: 'c/app-2026-dark-capture.html', layout: 'generic:data-conversation-role', messages: 8, questions: 4, column: 768, allBubbles: true, darkMode: true, lightMode: true, osDark: true },
   // the mirror case: captured while ChatGPT was light, viewed in Dark
   { file: 'c/app-2026-light-capture.html', layout: 'generic:data-conversation-role', messages: 8, questions: 4, column: 768, allBubbles: true, darkMode: true },
+  // ChatGPT's real DIL theming: lightningcss switch variables, random root class + random pin classes inside messages
+  { file: 'c/app-2026-lightningcss-pins.html', layout: 'generic:data-conversation-role', messages: 8, questions: 4, column: 768, allBubbles: true, darkMode: true, lightMode: true },
   { file: 'c/app-2026-container-width.html', layout: 'generic:data-conversation-role', messages: 16, questions: 8, column: 768, bubbleRight: true },
 ];
 let failures = 0;
@@ -108,12 +110,12 @@ try {
         const inl = [...document.querySelectorAll('p')].find((e) => e.textContent.startsWith('Widget note'));
         const cap = [...document.querySelectorAll('p')].find((e) => e.textContent.startsWith('Secondary caption'));
         const rescued = p.hasAttribute('data-cs-c') || !!p.closest('[data-cs-c]') || (b && b.hasAttribute('data-cs-c'));
-        return { rescued, inline: lum(getComputedStyle(inl).color), caption: lum(getComputedStyle(cap).color), theme: document.documentElement.dataset.csTheme, text: lum(getComputedStyle(p).color), head: lum(getComputedStyle(h).color), page: lum(getComputedStyle(document.body).backgroundColor), bubbleText: lum(getComputedStyle(b).color), bubbleBg: lum(getComputedStyle(b).backgroundColor) };
+        return { rescued, inline: inl ? lum(getComputedStyle(inl).color) : null, caption: cap ? lum(getComputedStyle(cap).color) : null, theme: document.documentElement.dataset.csTheme, text: lum(getComputedStyle(p).color), head: lum(getComputedStyle(h).color), page: lum(getComputedStyle(document.body).backgroundColor), bubbleText: lum(getComputedStyle(b).color), bubbleBg: lum(getComputedStyle(b).backgroundColor) };
       });
       check(d.theme === 'light' && d.text < 80 && d.head < 80 && d.page > 200 && d.bubbleText < 80 && d.bubbleBg > 180, `light theme on a chat saved in dark: dark text on light page and bubbles (text ${d.text | 0}, heading ${d.head | 0}, page ${d.page | 0}, bubble ${d.bubbleText | 0} on ${d.bubbleBg | 0})`);
       check(!d.rescued, `answer text follows the theme by itself, without the readability safety net (${d.rescued ? 'needed rescue' : 'ok'})`);
-      check(d.inline < 80, `text whose colour ChatGPT wrote inline for dark is made readable in light (${d.inline | 0})`);
-      check(d.caption > 120 && d.caption < 170, `readable grey text is left as ChatGPT drew it (${d.caption | 0})`);
+      if (d.inline != null) check(d.inline < 80, `text whose colour ChatGPT wrote inline for dark is made readable in light (${d.inline | 0})`);
+      if (d.caption != null) check(d.caption > 120 && d.caption < 170, `readable grey text is left as ChatGPT drew it (${d.caption | 0})`);
     }
     if (c.allBubbles) {
       check(s.bubbles.every((b) => b.right), `every question bubble right-aligned, short and long (${s.bubbles.map((b) => (b.right ? '→' : '←')).join(' ')})`);

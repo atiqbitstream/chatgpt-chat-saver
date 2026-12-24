@@ -107,7 +107,13 @@ async function captureChatGPTShare(opts = {}) {
       }
       document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
       forceSchemeMedia(dark);
+      // ChatGPT's message renderer writes every colour as var(--lightningcss-light, L) var(--lightningcss-dark, D),
+      // switched by a root class and by per-message "pin" classes. Force the switch on every element.
+      force.textContent = `*, *::before, *::after { --lightningcss-light: ${dark ? '' : 'initial'} !important; ` +
+        `--lightningcss-dark: ${dark ? 'initial' : ''} !important; color-scheme: ${dark ? 'dark' : 'light'} !important; }`;
     };
+    const force = document.createElement('style');
+    document.head.appendChild(force);
     try {
       set(false);
       const light = fn();
@@ -120,6 +126,7 @@ async function captureChatGPTShare(opts = {}) {
         st == null ? e.removeAttribute('style') : e.setAttribute('style', st);
       }
       forceSchemeMedia(null);
+      force.remove();
     }
   }
   const bothColors = (el, prop) => {

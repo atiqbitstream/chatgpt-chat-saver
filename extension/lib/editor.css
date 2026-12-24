@@ -42,17 +42,22 @@
   --cs-sel: rgba(16, 163, 127, 0.18);
 }
 
-/* Theming. ChatGPT's CSS uses native light-dark() (driven by color-scheme) plus lightningcss's
-   --lightningcss-light/--lightningcss-dark polyfill variables (driven by a prefers-color-scheme media query).
-   ChatGPT's runtime pins each answer section to the theme it was rendered in; offline we let it follow the page. */
-section[aria-label='DIL content'] {
-  color-scheme: inherit !important;
-  /* the pin also sets the polyfill variables (used by list bullets, prose colour…): inherit those too */
-  --lightningcss-light: inherit !important;
-  --lightningcss-dark: inherit !important;
+/* Theming, reverse-engineered from ChatGPT's CSS. Its message renderer writes every colour as
+   var(--lightningcss-light, L) var(--lightningcss-dark, D) (plus native light-dark()), switched by a root class
+   and by per-message "pin" classes that lock content to the theme the page showed when it was saved.
+   The saved page drives the switch at the root for Light / Dark / System, and everything on the page
+   inherits it, so no copied pin can keep content in the capture theme. */
+:root:not([data-cs-theme='light']):not([data-cs-theme='dark']) { color-scheme: light dark !important; --lightningcss-light: initial; --lightningcss-dark: ; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-cs-theme='light']):not([data-cs-theme='dark']) { --lightningcss-light: ; --lightningcss-dark: initial; }
 }
 :root[data-cs-theme='dark'] { color-scheme: dark !important; --lightningcss-light: ; --lightningcss-dark: initial; }
 :root[data-cs-theme='light'] { color-scheme: light !important; --lightningcss-light: initial; --lightningcss-dark: ; }
+body, body *, body *::before, body *::after {
+  color-scheme: inherit !important;
+  --lightningcss-light: inherit !important;
+  --lightningcss-dark: inherit !important;
+}
 
 /* The saved page is a document, not an app shell: let it scroll normally. */
 html, body { height: auto !important; min-height: 100% !important; overflow: visible !important; }

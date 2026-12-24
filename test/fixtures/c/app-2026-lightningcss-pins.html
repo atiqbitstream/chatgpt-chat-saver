@@ -1,0 +1,36 @@
+<!doctype html><html class="light xroot"><head><title>Lightningcss theme fixture</title><style>
+/* Model of ChatGPT's DIL renderer (reverse-engineered from its CSS): every colour is
+   var(--lightningcss-light, L) var(--lightningcss-dark, D); a random root class switches them by OS theme,
+   and random "pin" classes inside messages lock them to the theme the page showed. No dark/light names. */
+.xroot{--lightningcss-light:initial;--lightningcss-dark: ;color-scheme:light dark}
+@media (prefers-color-scheme: dark){ .xroot{--lightningcss-light: ;--lightningcss-dark:initial} }
+.xpinlight{--lightningcss-light:initial;--lightningcss-dark: ;color-scheme:light}
+.xtext{color:var(--lightningcss-light,#0d0d0d)var(--lightningcss-dark,#ffffff)}
+.xhead{color:var(--lightningcss-light,#111111)var(--lightningcss-dark,#e8e8e8)}
+html,body{margin:0;height:100%;font:16px system-ui;background:var(--lightningcss-light,#ffffff)var(--lightningcss-dark,#212121)}
+.app{container-type:inline-size;container-name:thread;height:100vh;overflow-y:auto}
+@container thread (min-width: 800px) {
+  .col{max-width:48rem;margin-inline:auto;padding-inline:24px}
+  .app .urow{display:flex;justify-content:flex-end}
+  .app .umsg{max-width:70%}
+  .app .bubble{padding:10px 16px;border-radius:18px;background:var(--lightningcss-light,#edf3fe)var(--lightningcss-dark,#020562);color:var(--lightningcss-light,#0d0d0d)var(--lightningcss-dark,#f6f9ff)}
+}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+</style></head><body><div class="app"><main><div class="thread">
+<section class="turn" data-turn-key="tk1"><div class="col">
+<div class="urow"><div class="umsg xpinlight" data-conversation-role="user"><span class="sr-only">You said:</span><div class="bubble" data-user-message-bubble="" data-chatgpt-selection-message-id="u-1abc">move to layer 8</div></div></div>
+<div data-conversation-role="assistant"><div class="xpinlight xtext" data-dil-message-id="a-1xyz"><h3 class="xhead">Cheat Sheet 1</h3><p>Answer 1: the driver sits between your program and the GPU. the driver sits between your program and the GPU. the driver sits between your program and the GPU. the driver sits between your program and the GPU. </p></div></div>
+</div></section>
+<section class="turn" data-turn-key="tk2"><div class="col">
+<div class="urow"><div class="umsg xpinlight" data-conversation-role="user"><span class="sr-only">You said:</span><div class="bubble" data-user-message-bubble="" data-chatgpt-selection-message-id="u-2abc">now add summarized section also like a cheatsheet if i don't want to read all of it</div></div></div>
+<div data-conversation-role="assistant"><div class="xpinlight xtext" data-dil-message-id="a-2xyz"><h3 class="xhead">Cheat Sheet 2</h3><p>Answer 2: the driver sits between your program and the GPU. the driver sits between your program and the GPU. the driver sits between your program and the GPU. the driver sits between your program and the GPU. </p></div></div>
+</div></section>
+<section class="turn" data-turn-key="tk3"><div class="col">
+<div class="urow"><div class="umsg xpinlight" data-conversation-role="user"><span class="sr-only">You said:</span><div class="bubble" data-user-message-bubble="" data-chatgpt-selection-message-id="u-3abc">ok</div></div></div>
+<div data-conversation-role="assistant"><div class="xpinlight xtext" data-dil-message-id="a-3xyz"><h3 class="xhead">Cheat Sheet 3</h3><p>Answer 3: the driver sits between your program and the GPU. the driver sits between your program and the GPU. the driver sits between your program and the GPU. the driver sits between your program and the GPU. </p></div></div>
+</div></section>
+<section class="turn" data-turn-key="tk4"><div class="col">
+<div class="urow"><div class="umsg xpinlight" data-conversation-role="user"><span class="sr-only">You said:</span><div class="bubble" data-user-message-bubble="" data-chatgpt-selection-message-id="u-4abc">explain the difference between NVLink and PCIe in detail, step by step, with an example from the DGX Spark and what happens in the terminal logs when it fails</div></div></div>
+<div data-conversation-role="assistant"><div class="xpinlight xtext" data-dil-message-id="a-4xyz"><h3 class="xhead">Cheat Sheet 4</h3><p>Answer 4: the driver sits between your program and the GPU. the driver sits between your program and the GPU. the driver sits between your program and the GPU. the driver sits between your program and the GPU. </p></div></div>
+</div></section>
+</div><form><textarea></textarea></form></main></div></body></html>
