@@ -34,6 +34,8 @@ const CASES = [
   { file: 'c/app-2026-data-theme.html', layout: 'generic:data-conversation-role', messages: 8, questions: 4, darkMode: true, lightMode: true, osDark: true },
   // same, with no page background at all (real logged-in pages): the readability net must judge against the canvas
   { file: 'c/app-2026-data-theme-canvas.html', layout: 'generic:data-conversation-role', messages: 8, questions: 4, darkMode: true },
+  // heavy answers that take longer to draw than they stay on screen during the walk (must be revisited)
+  { file: 'c/app-2026-slow-answers.html', layout: 'generic:data-conversation-role', messages: 24, questions: 12, answers: 12, filledQuestions: 12 },
   // share page that swaps off-screen questions for empty spacers and pins itself to the bottom
   { file: 'c/share-2026-spacers.html', layout: 'octane', messages: 20, questions: 10, answers: 10, filledQuestions: 10 },
   { file: 'c/app-2026-container-width.html', layout: 'generic:data-conversation-role', messages: 16, questions: 8, column: 768, bubbleRight: true },

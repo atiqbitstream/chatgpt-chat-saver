@@ -409,6 +409,7 @@ async function captureChatGPTShare(opts = {}) {
     // message block. The app's scroll containers are left out (the saved page scrolls normally); the CSS variables
     // they define (thread width, colours…) are copied onto the wrapper so the blocks look the same.
     const entries = new Map();
+    let walkSc = null; // the scroller being walked: each message remembers where it was seen
     let cssVarsFrom = scope;
     // Wrappers between the thread and a block (e.g. a turn that holds a question AND its answer) carry layout such
     // as the centred column, so each block keeps shallow copies of them; virtualisation sizes are dropped.
@@ -575,7 +576,7 @@ async function captureChatGPTShare(opts = {}) {
           w.appendChild(copy);
           copy = w;
         }
-        entries.set(key, { role: b.role, key, el: b.el, copy, size });
+        entries.set(key, { role: b.role, key, el: b.el, copy, size, at: walkSc ? walkSc.scrollTop : null });
       }
       return keys;
     };
@@ -609,6 +610,7 @@ async function captureChatGPTShare(opts = {}) {
         // you reach the top. So: (1) go to the top until no more history loads, (2) walk down to the very bottom
         // in overlapping steps, capturing every message on the way, (3) put the view back where it was.
         const fromBottom = sc.scrollHeight - sc.scrollTop;
+        walkSc = sc;
         const deadline = Date.now() + 10 * 60 * 1000; // safety net only; long chats are expected to finish well before
         progress('Loading the start of the conversation…');
         let calm = 0, lastSig = '';
@@ -663,6 +665,28 @@ async function captureChatGPTShare(opts = {}) {
           step = Math.min(full, step * 2);
         }
         if (Date.now() >= deadline) log('warning: stopped reading after 10 minutes');
+        // Heavy answers (big widgets, images) can take longer to draw than they stay on screen while the page is
+        // walked; ChatGPT unmounts them again before their body appears, leaving only the hidden "ChatGPT said:"
+        // header. Go back to each answer still empty and wait for it properly before giving up on it.
+        const empty = () => order.filter((k) => { const e = entries.get(k); return e && e.role === 'assistant' && !e.size && e.at != null; });
+        const todo = empty();
+        for (const [n, k] of todo.entries()) {
+          progress(`Waiting for a slow answer to finish drawing (${n + 1} of ${todo.length})…`);
+          sc.scrollTop = entries.get(k).at;
+          for (const end = Date.now() + 15000; Date.now() < end && !entries.get(k).size; await sleep(120)) {
+            await frames();
+            merge(collect());
+          }
+          log('slow answer', k, entries.get(k).size ? 'drawn' : 'still empty after 15 s');
+        }
+        // Never lose one silently: an answer ChatGPT never drew gets a visible note instead of vanishing.
+        for (const k of empty()) {
+          const note = document.createElement('p');
+          note.setAttribute('data-cs-missing', '');
+          note.style.cssText = 'font-style:italic;opacity:.7';
+          note.textContent = 'This answer had not finished loading in ChatGPT when the chat was saved. Scroll to it in ChatGPT, wait until it shows, and save again.';
+          entries.get(k).copy.appendChild(note);
+        }
         sc.scrollTop = Math.max(0, sc.scrollHeight - fromBottom);
       } else merge(collect());
     }
