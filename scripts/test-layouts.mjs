@@ -28,6 +28,8 @@ const CASES = [
   { file: 'c/app-2026-light-capture.html', layout: 'generic:data-conversation-role', messages: 8, questions: 4, column: 768, allBubbles: true, darkMode: true },
   // ChatGPT's real DIL theming: lightningcss switch variables, random root class + random pin classes inside messages
   { file: 'c/app-2026-lightningcss-pins.html', layout: 'generic:data-conversation-role', messages: 8, questions: 4, column: 768, allBubbles: true, darkMode: true, lightMode: true },
+  // share page that swaps off-screen questions for empty spacers and pins itself to the bottom
+  { file: 'c/share-2026-spacers.html', layout: 'octane', messages: 20, questions: 10, answers: 10, filledQuestions: 10 },
   { file: 'c/app-2026-container-width.html', layout: 'generic:data-conversation-role', messages: 16, questions: 8, column: 768, bubbleRight: true },
 ];
 let failures = 0;
@@ -62,6 +64,7 @@ try {
       const tools = [...html.matchAll(/Tool step for turn (\d+)/g)].length;
       check(tools === Math.floor(c.strictOrder / 7), `both answer messages kept in two-message turns (${tools}/${Math.floor(c.strictOrder / 7)})`);
     }
+    if (c.filledQuestions) check(nums.join(',') === Array.from({ length: c.filledQuestions }, (_, i) => i + 1).join(','), `every question kept its text, none saved as an empty placeholder (${nums.length}/${c.filledQuestions})`);
     check(nums.every((n, i) => i === 0 || n > nums[i - 1]), 'messages in conversation order');
     const out = await browser.newPage();
     if (c.osDark) await out.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
@@ -78,6 +81,7 @@ try {
         bubblePad: bubble && parseFloat(getComputedStyle(bubble).paddingLeft),
         bubbles: [...document.querySelectorAll('li[data-message-role="user"]')].map((u) => {
           const b = u.querySelector('[data-user-message-bubble]') || [...u.querySelectorAll('*')].find((e) => getComputedStyle(e).backgroundColor !== 'rgba(0, 0, 0, 0)');
+          if (!b) return { missing: true };
           const ur = u.getBoundingClientRect(), r = b.getBoundingClientRect(), cs = getComputedStyle(b);
           return { right: r.right > ur.right - 30, notFull: r.width <= ur.width * 0.72, pad: parseFloat(cs.paddingLeft), radius: parseFloat(cs.borderTopLeftRadius) };
         }),

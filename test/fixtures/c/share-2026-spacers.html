@@ -1,0 +1,57 @@
+<!doctype html>
+<!-- Logged-out share page (octane layout, 2026): questions far from the viewport are swapped for empty
+     data-transcript-spacer placeholders, answers stay rendered, and the page is pinned to the bottom until the
+     user scrolls with the wheel / touch / keys (programmatic scrolls are pulled straight back). -->
+<html lang="en" data-conversation-state-settled="complete">
+<head>
+<meta charset="utf-8">
+<title>Spacer share fixture</title>
+<style>
+  body { margin: 0; font-family: system-ui, sans-serif; background: #fff; color: #0d0d0d; }
+  main { max-width: 768px; margin: 0 auto; padding: 0 24px; }
+  ol { list-style: none; margin: 0; padding: 0; }
+  li { margin: 0 0 24px; }
+  li[data-message-role="user"] { display: flex; justify-content: flex-end; min-height: var(--min, 0); }
+  .bubble { max-width: 70%; padding: 10px 16px; border-radius: 18px; background: #f4f4f4; }
+  section p { margin: 0 0 16px; line-height: 28px; }
+</style>
+</head>
+<body>
+<main><ol data-conversation-transcript></ol></main>
+<script>
+  const N = 10;
+  const ol = document.querySelector('ol');
+  const questions = [];
+  for (let i = 1; i <= N; i++) {
+    const u = document.createElement('li');
+    u.dataset.messageRole = 'user';
+    u.id = 'q' + i;
+    questions.push(u);
+    ol.appendChild(u);
+    const a = document.createElement('li');
+    a.dataset.messageRole = 'assistant';
+    a.id = 'a' + i;
+    a.innerHTML = '<section aria-label="DIL content">' +
+      Array.from({ length: 30 }, (_, k) => `<p>${k ? 'More detail ' + k + ' for answer ' + i + '.' : `Answer ${i}: the reply to question ${i}.`}</p>`).join('') + '</section>';
+    ol.appendChild(a);
+  }
+  // Questions render only near the viewport; elsewhere they are an empty spacer of the same height.
+  const render = () => {
+    for (const [i, u] of questions.entries()) {
+      const r = u.getBoundingClientRect();
+      const near = r.bottom > -innerHeight * 0.5 && r.top < innerHeight * 1.5;
+      const spacer = !!u.querySelector(':scope > [data-transcript-spacer]');
+      if (near && (spacer || !u.firstChild)) u.innerHTML = `<div class="bubble">Question ${i + 1}: what about part ${i + 1}?</div>`;
+      else if (!near && !spacer) { u.style.setProperty('--min', '60px'); u.innerHTML = '<div aria-hidden="true" data-transcript-spacer=""></div>'; }
+    }
+  };
+  // Pinned to the bottom until a user gesture (wheel/touch/key) reaches the conversation.
+  let pinned = true;
+  const bottom = () => scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' });
+  for (const t of ['wheel', 'touchmove']) document.querySelector('main').addEventListener(t, () => { pinned = false; }, { passive: true });
+  addEventListener('scroll', () => { if (pinned) bottom(); render(); });
+  bottom();
+  render();
+</script>
+</body>
+</html>

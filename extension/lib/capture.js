@@ -325,6 +325,41 @@ async function captureChatGPTShare(opts = {}) {
     await sleep(100);
   }
 
+  // ---------- share pages: get every question drawn ----------
+  // ChatGPT's share page only draws the questions near the viewport; the others are empty
+  // <div data-transcript-spacer> boxes of the same height. It also pins the page to the bottom, pulling any scripted
+  // scroll straight back, until the user scrolls with the wheel, touch or keys. So the pin is released the way a user
+  // would (a wheel event on the conversation), the page is walked one screen at a time, and a copy of every question
+  // is kept as it draws; the snapshot below swaps those copies in for the spacers.
+  const drawn = new Map();
+  if (kind === 'octane') {
+    const ol = document.querySelector('ol[data-conversation-transcript]');
+    const isSpacer = (li) => !!li.querySelector(':scope > [data-transcript-spacer]');
+    if ([...ol.children].some(isSpacer)) {
+      progress('Loading every question…');
+      const sc = scrollerOf(ol);
+      const view = () => (sc === document.scrollingElement || sc === document.documentElement ? innerHeight : sc.clientHeight);
+      const inView = (li) => { const r = li.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; };
+      const grab = () => { for (const li of ol.children) if (li.id && !isSpacer(li)) drawn.set(li.id, li.cloneNode(true)); };
+      const start = sc.scrollTop;
+      const t1 = Date.now();
+      ol.dispatchEvent(new WheelEvent('wheel', { deltaY: -1, bubbles: true, cancelable: true }));
+      for (let y = 0; Date.now() - t1 < 60000; y += Math.max(200, Math.round(view() * 0.8))) {
+        sc.scrollTo({ top: y, behavior: 'instant' });
+        // wait (briefly) for the questions now on screen to replace their spacers
+        for (const end = Date.now() + 1500; Date.now() < end; await sleep(40)) {
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          if (![...ol.children].some((li) => isSpacer(li) && inView(li))) break;
+        }
+        grab();
+        if (y >= sc.scrollHeight - view()) break;
+      }
+      sc.scrollTo({ top: start, behavior: 'instant' });
+      const left = [...ol.children].filter((li) => isSpacer(li) && !drawn.has(li.id)).length;
+      log('questions drawn while scrolling', drawn.size, 'still placeholders', left, (Date.now() - t1) + 'ms');
+    }
+  }
+
   // ---------- snapshot the conversation BEFORE touching anything ----------
   let transcriptHTML, turns;
   if (kind === 'octane') {
@@ -332,7 +367,11 @@ async function captureChatGPTShare(opts = {}) {
     for (const t of turns) markQuizzes(t.el, t.el.id);
     const ol = document.querySelector('ol[data-conversation-transcript]');
     const main = ol.closest('main') || ol.parentElement;
-    let wrapped = clean(main.cloneNode(true));
+    const copy = main.cloneNode(true);
+    for (const li of copy.querySelectorAll('ol[data-conversation-transcript] > li')) {
+      if (li.querySelector(':scope > [data-transcript-spacer]') && drawn.has(li.id)) li.replaceWith(drawn.get(li.id).cloneNode(true));
+    }
+    let wrapped = clean(copy);
     for (let anc = main.parentElement; anc && anc !== document.body; anc = anc.parentElement) {
       const shell = anc.cloneNode(false);
       for (const a of [...shell.attributes]) if (DROP_ATTR.test(a.name) || a.name === 'id') shell.removeAttribute(a.name);

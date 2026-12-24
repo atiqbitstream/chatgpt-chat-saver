@@ -50,8 +50,10 @@ async function fetchImages(urls, fonts = false) {
         const u = new URL(src);
         if (u.protocol !== 'https:') continue;
         const res = await fetch(src, { credentials: 'include' });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         let type = (res.headers.get('content-type') || 'image/png').split(';')[0];
+        // an error status still counts when it carries an image the browser shows (e.g. the globe Google's favicon
+        // service sends with a 404 for sites that have no icon)
+        if (!res.ok && (fonts || !type.startsWith('image/'))) throw new Error(`HTTP ${res.status}`);
         if (fonts) type = FONT_TYPES[(u.pathname.match(/\.(woff2?|ttf|otf)$/i) || [])[1]?.toLowerCase()] || (type.startsWith('font/') ? type : 'font/woff2');
         else if (!type.startsWith('image/')) throw new Error(`not an image (${type})`);
         images[src] = `data:${type};base64,${toBase64(await res.arrayBuffer())}`;
