@@ -99,7 +99,11 @@ async function captureChatGPTShare(opts = {}) {
     const hosts = [...new Set([document.documentElement, document.body, ...document.querySelectorAll('.dark, .light')])]
       .filter((e) => e === document.documentElement || e === document.body || e.querySelector(THREAD) || e.closest(THREAD));
     const saved = hosts.map((e) => [e, e.getAttribute('class'), e.getAttribute('style')]);
+    // Logged-in ChatGPT: palettes are values on [data-theme="light|dark"] elements (<html> and a stamp per answer).
+    const themed = [...new Set([document.documentElement, ...document.querySelectorAll('[data-theme]')])];
+    const savedTheme = themed.map((e) => [e, e.getAttribute('data-theme')]);
     const set = (dark) => {
+      for (const e of themed) e.setAttribute('data-theme', dark ? 'dark' : 'light');
       for (const e of hosts) {
         if (e === document.documentElement || /(^|\s)(dark|light)(\s|$)/.test(e.className)) {
           e.classList.toggle('dark', dark);
@@ -126,6 +130,7 @@ async function captureChatGPTShare(opts = {}) {
         cls == null ? e.removeAttribute('class') : e.setAttribute('class', cls);
         st == null ? e.removeAttribute('style') : e.setAttribute('style', st);
       }
+      for (const [e, v] of savedTheme) v == null ? e.removeAttribute('data-theme') : e.setAttribute('data-theme', v);
       forceSchemeMedia(null);
       force.remove();
     }
@@ -863,8 +868,12 @@ async function captureChatGPTShare(opts = {}) {
     document.body.classList.forEach((c) => used.add(c));
 
     const stripFn = (sel) => sel.replace(/:(not|has|where|is)\((?:[^()]|\([^()]*\))*\)/g, '');
+    // Class names in selectors may be CSS-escaped (Tailwind: .py-2\.5, .px-\(--thread-content-margin\),
+    // .\[--x\:1\]), so read escapes as part of the name and unescape before comparing with the markup's classes.
+    const unescape = (t) => t.replace(/\\([0-9a-fA-F]{1,6}\s?|[^])/g, (m, e) => (/^[0-9a-fA-F]/.test(e) && /^[0-9a-fA-F]{1,6}\s?$/.test(e) ? String.fromCodePoint(parseInt(e, 16)) : e));
+    const classesIn = (s) => (s.match(/\.(?:\\[0-9a-fA-F]{1,6}\s?|\\[^]|[\w-])+/g) || []).map((c) => unescape(c.slice(1)));
     const selectorUsed = (selText) =>
-      selText.split(',').some((s) => (stripFn(s).match(/\.(-?[_a-zA-Z][\w-]*)/g) || []).every((c) => used.has(c.slice(1))));
+      selText.split(',').some((s) => classesIn(stripFn(s)).every((c) => used.has(c)));
     let kept = 0, dropped = 0;
     function walkRules(rules) {
       let out = '';

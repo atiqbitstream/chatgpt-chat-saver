@@ -28,6 +28,12 @@ const CASES = [
   { file: 'c/app-2026-light-capture.html', layout: 'generic:data-conversation-role', messages: 8, questions: 4, column: 768, allBubbles: true, darkMode: true },
   // ChatGPT's real DIL theming: lightningcss switch variables, random root class + random pin classes inside messages
   { file: 'c/app-2026-lightningcss-pins.html', layout: 'generic:data-conversation-role', messages: 8, questions: 4, column: 768, allBubbles: true, darkMode: true, lightMode: true },
+  // logged-in palette per [data-theme] element + data-theme stamps on answers + escaped utility classes (.py-2\\.5)
+  { file: 'c/app-2026-data-theme.html', layout: 'generic:data-conversation-role', messages: 8, questions: 4, column: 768, allBubbles: true, darkMode: true, lightMode: true,
+    cssKeeps: ['.py-2\\.5', '.px-\\(--thread-content-margin\\)', '.max-w-\\(--user-chat-width\\)'] },
+  { file: 'c/app-2026-data-theme.html', layout: 'generic:data-conversation-role', messages: 8, questions: 4, darkMode: true, lightMode: true, osDark: true },
+  // same, with no page background at all (real logged-in pages): the readability net must judge against the canvas
+  { file: 'c/app-2026-data-theme-canvas.html', layout: 'generic:data-conversation-role', messages: 8, questions: 4, darkMode: true },
   // share page that swaps off-screen questions for empty spacers and pins itself to the bottom
   { file: 'c/share-2026-spacers.html', layout: 'octane', messages: 20, questions: 10, answers: 10, filledQuestions: 10 },
   { file: 'c/app-2026-container-width.html', layout: 'generic:data-conversation-role', messages: 16, questions: 8, column: 768, bubbleRight: true },
@@ -55,6 +61,7 @@ try {
       const filled = [...html.matchAll(/Answer (\d+): the/g)].length;
       check(filled === c.answers, `every answer captured with its content (${filled}/${c.answers})`);
     }
+    if (c.cssKeeps) check(c.cssKeeps.every((sel) => data.css.includes(sel + ' {')), `CSS rules for escaped class names kept (${c.cssKeeps.filter((sel) => !data.css.includes(sel + ' {')).join(' ') || 'all'}${c.cssKeeps.some((sel) => !data.css.includes(sel + ' {')) ? ' missing' : ''})`);
     if (c.font) check(/@font-face[^}]*url\("file:\/\/[^"]*fonts\/fixture-sans\.woff2"\)/.test(data.css), 'font file links made absolute (so they can be embedded)');
     check(!/<textarea|You said:|aria-label="(Copy|Edit message|Good response)"/.test(html), 'composer, screen-reader labels and action buttons removed');
     const nums = [...html.matchAll(/Question (\d+):/g)].map((m) => +m[1]);

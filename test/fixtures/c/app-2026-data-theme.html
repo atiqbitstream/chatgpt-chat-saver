@@ -1,0 +1,37 @@
+<!doctype html><html class="chatgpt-theme" data-theme="light" lang="en"><head><title>data-theme fixture</title><style>
+/* Model of logged-in ChatGPT (Dec 2026, from a saved page): palettes are plain values per [data-theme] element
+   (no dark/light classes); every answer root is stamped data-theme="light|dark"; bubble padding/width come from
+   escaped Tailwind utilities like .py-2\.5 and .px-\(--thread-content-margin\). */
+:root:not([data-theme]), [data-theme=""], [data-theme="light"] { --color-text:#0d0d0d; --color-bg:#ffffff; --color-background-user-message:#e8f3fe; --color-text-user-message:#0c274a; color-scheme:light; }
+[data-theme="dark"] { --color-text:#f3f3f3; --color-bg:#212121; --color-background-user-message:#173e76; --color-text-user-message:#f6fafe; color-scheme:dark; }
+:where(:root, [data-theme]) { --color-text-prose: var(--color-text); }
+html, body { margin:0; background: var(--color-bg); color: var(--color-text); font: 16px system-ui; }
+.col { max-width: 48rem; margin: 0 auto; padding: 0 24px; }
+.SwA1_1eB { color: var(--text-base-color, var(--color-text-prose)); }
+.urow { display:flex; flex-direction:column; align-items:flex-end; }
+.vBnidZOL { --user-chat-width: 70%; --radius-2xl: 18px; --thread-content-margin: 16px; }
+.bg-user-message { background-color: var(--color-background-user-message); }
+.text-user-message { color: var(--color-text-user-message); }
+.py-2\.5 { padding-block: 10px; }
+.px-\(--thread-content-margin\) { padding-inline: var(--thread-content-margin); }
+.max-w-\(--user-chat-width\) { max-width: var(--user-chat-width); }
+.rounded-2xl { border-radius: var(--radius-2xl); }
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+</style></head><body><main><div class="thread">
+<section data-turn-key="tk1"><div class="col">
+<div class="urow" data-conversation-role="user"><span class="sr-only">You said:</span><div data-user-message-bubble="true" class="bg-user-message text-user-message max-w-(--user-chat-width) px-(--thread-content-margin) vBnidZOL py-2.5 rounded-2xl">move to layer 8</div></div>
+<div data-conversation-role="assistant"><div class="relative TFj9W2Xc" data-theme="light" data-dil-message-id="a-1"><h3 class="SwA1_1eB">Cheat Sheet 1</h3><p class="SwA1_1eB">Answer 1: the driver sits between your program and the GPU. the driver sits between your program and the GPU. the driver sits between your program and the GPU.</p></div></div>
+</div></section>
+<section data-turn-key="tk2"><div class="col">
+<div class="urow" data-conversation-role="user"><span class="sr-only">You said:</span><div data-user-message-bubble="true" class="bg-user-message text-user-message max-w-(--user-chat-width) px-(--thread-content-margin) vBnidZOL py-2.5 rounded-2xl">now add summarized section also like a cheatsheet if i don't want to read all of it</div></div>
+<div data-conversation-role="assistant"><div class="relative TFj9W2Xc" data-theme="light" data-dil-message-id="a-2"><h3 class="SwA1_1eB">Cheat Sheet 2</h3><p class="SwA1_1eB">Answer 2: the driver sits between your program and the GPU. the driver sits between your program and the GPU. the driver sits between your program and the GPU.</p></div></div>
+</div></section>
+<section data-turn-key="tk3"><div class="col">
+<div class="urow" data-conversation-role="user"><span class="sr-only">You said:</span><div data-user-message-bubble="true" class="bg-user-message text-user-message max-w-(--user-chat-width) px-(--thread-content-margin) vBnidZOL py-2.5 rounded-2xl">ok</div></div>
+<div data-conversation-role="assistant"><div class="relative TFj9W2Xc" data-theme="light" data-dil-message-id="a-3"><h3 class="SwA1_1eB">Cheat Sheet 3</h3><p class="SwA1_1eB">Answer 3: the driver sits between your program and the GPU. the driver sits between your program and the GPU. the driver sits between your program and the GPU.</p></div></div>
+</div></section>
+<section data-turn-key="tk4"><div class="col">
+<div class="urow" data-conversation-role="user"><span class="sr-only">You said:</span><div data-user-message-bubble="true" class="bg-user-message text-user-message max-w-(--user-chat-width) px-(--thread-content-margin) vBnidZOL py-2.5 rounded-2xl">explain the difference between NVLink and PCIe in detail, step by step, with an example from the DGX Spark and what happens in the terminal logs when it fails</div></div>
+<div data-conversation-role="assistant"><div class="relative TFj9W2Xc" data-theme="light" data-dil-message-id="a-4"><h3 class="SwA1_1eB">Cheat Sheet 4</h3><p class="SwA1_1eB">Answer 4: the driver sits between your program and the GPU. the driver sits between your program and the GPU. the driver sits between your program and the GPU.</p></div></div>
+</div></section>
+</div><form><textarea></textarea></form></main></body></html>

@@ -503,6 +503,9 @@
     (e === document.documentElement || e === document.body || !!e.querySelector('[data-message-role]'));
   const themeHosts = [...document.querySelectorAll('.dark, .light')].filter(isThemeHost);
   if (isThemeHost(document.documentElement) && !themeHosts.includes(document.documentElement)) themeHosts.push(document.documentElement);
+  // Logged-in ChatGPT (late 2026) defines each palette as plain values on [data-theme="light|dark"] elements and
+  // stamps every answer with the theme it was drawn in, so <html> and every stamp follow the chosen theme.
+  const dataThemeHosts = [document.documentElement, ...document.querySelectorAll('body [data-theme]:not([data-cs-ui] *)')];
   const systemDark = matchMedia('(prefers-color-scheme: dark)');
   // ChatGPT's CSS may also switch palettes with @media (prefers-color-scheme), which follows the OS, not our
   // theme button. For an explicit Light/Dark choice those rules are forced on or off (CSSOM only: the <style>
@@ -524,12 +527,13 @@
       e.classList.toggle('dark', dark);
       e.classList.toggle('light', !dark);
     }
+    for (const e of dataThemeHosts) e.setAttribute('data-theme', dark ? 'dark' : 'light');
     for (const [r, text] of schemeRules) {
       const t = theme === 'system' ? text : text.replace(/\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)/g, (_, s) => ((s === 'dark') === dark ? '(min-width: 0px)' : '(max-width: -1px)'));
       r.media.mediaText = t;
     }
   }
-  systemDark.addEventListener?.('change', () => { syncThemeClass(); fixContrast(); });
+  systemDark.addEventListener?.('change', () => applyTheme());
   // Safety net, whatever theming trick a ChatGPT page uses (theme classes, OS media rules, colours its runtime
   // wrote inline for the theme it was captured in…): after every theme change, any transcript text that is
   // nearly invisible on its real background gets its lightness mirrored (light grey → dark grey, white → near
@@ -580,7 +584,18 @@
     if (!ol) return;
     contrastSheet.textContent = '';
     document.querySelectorAll('[data-cs-c]').forEach((e) => e.removeAttribute('data-cs-c'));
-    const page = bgOf(document.body, null) || bgOf(document.documentElement, null) || [255, 255, 255, 1];
+    // With no page background at all (logged-in ChatGPT) the browser canvas shows through; its colour follows the
+    // page's colour scheme, so resolve the Canvas system colour instead of assuming white.
+    const canvas = () => {
+      const probe = document.createElement('div');
+      probe.setAttribute('data-cs-ui', '');
+      probe.style.cssText = 'position:absolute;width:0;height:0;background:Canvas';
+      document.documentElement.appendChild(probe);
+      const c = rgba(getComputedStyle(probe).backgroundColor);
+      probe.remove();
+      return c && c[3] > 0.5 ? c : [255, 255, 255, 1];
+    };
+    const page = bgOf(document.body, null) || bgOf(document.documentElement, null) || canvas();
     const rules = new Map();
     for (const el of ol.querySelectorAll('*')) {
       if (el.closest('svg')) continue;
@@ -602,9 +617,17 @@
     contrastSheet.textContent = [...rules].map(([c, i]) => `[data-cs-c="${i}"]{color:${c} !important}`).join('\n');
   }
   function applyTheme() {
+    // Switch without animations: ChatGPT fades some backgrounds (e.g. citation chips), and the readability check
+    // must see the final colours, not the middle of a fade.
+    const still = document.createElement('style');
+    still.setAttribute('data-cs-ui', '');
+    still.textContent = '*, *::before, *::after { transition: none !important; }';
+    document.head.appendChild(still);
     document.documentElement.dataset.csTheme = theme;
     syncThemeClass();
+    void document.documentElement.offsetHeight;
     fixContrast();
+    still.remove();
     $('[data-act="theme"]', ui).title = `Theme: ${theme} (click to change)`;
   }
   applyTheme();

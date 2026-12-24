@@ -10,6 +10,8 @@
   const prevOverflow = [root.style.getPropertyValue('overflow'), root.style.getPropertyPriority('overflow')];
   // ChatGPT's own theme right now (not the OS one: they often differ), so nothing flashes white over a dark chat.
   const pageDark = (() => {
+    const dt = root.getAttribute('data-theme'); // logged-in ChatGPT (late 2026)
+    if (dt === 'dark' || dt === 'light') return dt === 'dark';
     if (root.classList.contains('dark')) return true;
     if (root.classList.contains('light')) return false;
     for (const el of [document.body, root]) {
