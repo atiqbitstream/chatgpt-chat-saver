@@ -11,7 +11,8 @@
     "build:ext": "node scripts/build-extension.mjs",
     "test:ext": "node scripts/test-extension.mjs",
     "pack:ext": "node scripts/pack-extension.mjs",
-    "test:layouts": "node scripts/test-layouts.mjs"
+    "test:layouts": "node scripts/test-layouts.mjs",
+    "index": "node scripts/make-index.mjs"
   },
   "license": "MIT",
   "private": true,
