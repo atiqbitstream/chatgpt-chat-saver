@@ -40,6 +40,7 @@ try {
 
   const page = await browser.newPage();
   await page.setUserAgent((await browser.userAgent()).replace('HeadlessChrome', 'Chrome'));
+  if (process.env.TEST_DARK) await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
   page.on('pageerror', (e) => log('  page error:', e.message.split('\n')[0]));
   await page.goto(URL_, { waitUntil: 'networkidle2', timeout: 90000 }).catch(() => {});
 
@@ -69,11 +70,33 @@ try {
     }
     throw new Error('editor overlay never appeared');
   }
+  // Chats with quizzes reload (recording clicked through them); others are handed back at once, untouched.
+  let expectReload = false;
   async function backToNormal(label) {
-    await page.waitForNavigation({ waitUntil: 'networkidle2', timeout: 60000 }).catch(() => {});
-    await page.waitForSelector('ol[data-conversation-transcript] > li', { timeout: 60000 });
-    const st = await page.evaluate(() => ({ overlay: document.querySelectorAll('[data-cs-saver]').length, turns: document.querySelectorAll('ol[data-conversation-transcript] > li').length }));
-    check(st.overlay === 0 && st.turns > 0, `${label}: overlay gone, ChatGPT reloaded normally (${st.turns} turns)`);
+    const t0 = Date.now();
+    let reloaded = false;
+    const nav = page.waitForNavigation({ waitUntil: 'networkidle2', timeout: 60000 }).then(() => (reloaded = true), () => {});
+    let st = null;
+    while (Date.now() - t0 < 60000) {
+      st = await page.evaluate(() => ({
+        overlay: document.querySelectorAll('[data-cs-saver]').length,
+        turns: document.querySelectorAll('ol[data-conversation-transcript] > li').length,
+        zoom: document.documentElement.style.zoom, overflow: document.documentElement.style.overflow,
+        marks: document.querySelectorAll('[data-cs-quiz]').length, guard: !!window.__csSaver,
+      })).catch(() => null);
+      if (st && st.overlay === 0 && st.turns > 0) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const ms = Date.now() - t0;
+    if (expectReload) {
+      await nav;
+      await page.waitForSelector('ol[data-conversation-transcript] > li', { timeout: 60000 });
+      check(reloaded && st && st.overlay === 0, `${label}: overlay gone, ChatGPT reloaded (chat has quizzes)`);
+    } else {
+      await new Promise((r) => setTimeout(r, 1500)); // a reload would show up by now
+      check(st && st.overlay === 0 && st.turns > 0 && !reloaded && !st.zoom && !st.overflow && !st.marks,
+        `${label}: back to ChatGPT in ${ms} ms without reloading, page untouched (${st && st.turns} turns${reloaded ? ', RELOADED' : ''})`);
+    }
   }
   const waitForFile = async (re, timeout = 180000) => {
     const t0 = Date.now();
@@ -90,7 +113,7 @@ try {
   let t = Date.now();
   await clickExtension();
   let f = await editorFrame();
-  log(`  editor opened after ${((Date.now() - t) / 1000).toFixed(0)}s`);
+  log(`  editor opened after ${((Date.now() - t) / 1000).toFixed(1)}s`);
   const info = await f.evaluate(() => ({
     turns: document.querySelectorAll('ol[data-conversation-transcript] > li').length,
     quizzes: document.querySelectorAll('[data-cs-quiz]').length,
@@ -99,9 +122,15 @@ try {
     inlined: document.querySelectorAll('ol[data-conversation-transcript] img[src^="data:"]').length,
     close: !!document.querySelector('[data-act="close"]'),
     bg: getComputedStyle(document.body).backgroundColor,
+    theme: document.documentElement.dataset.csTheme,
   }));
   log('  ', JSON.stringify(info));
   check(info.turns > 0 && info.close && info.rail > 0, 'overlay shows the saver editor with Close button and question rail');
+  expectReload = info.quizzes > 0;
+  if (process.env.TEST_DARK) {
+    const lum = (info.bg.match(/\d+/g) || []).slice(0, 3).reduce((a, b) => a + +b, 0) / 3;
+    check(info.theme === 'dark' && lum < 60, `editor opens in ChatGPT's dark theme, no white flash (theme ${info.theme}, background ${info.bg})`);
+  }
   check(info.imgs === info.inlined, `all ${info.imgs} images inlined for offline use`);
   await page.screenshot({ path: path.join(OUT, '1-editor.png') });
 
@@ -170,7 +199,7 @@ try {
   t = Date.now();
   await clickExtension();
   f = await editorFrame();
-  log(`  editor opened after ${((Date.now() - t) / 1000).toFixed(0)}s`);
+  log(`  editor opened after ${((Date.now() - t) / 1000).toFixed(1)}s`);
   const pendingAtClick = await f.evaluate(() => {
     const pending = !!document.querySelector('.cs-quiz-pill');
     document.querySelector('[data-act="md-menu"]').click();

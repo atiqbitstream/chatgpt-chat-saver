@@ -490,10 +490,12 @@
 
   // Theme: system → light → dark
   const THEMES = ['system', 'light', 'dark'];
-  let theme = 'system';
+  let theme = null;
   try {
-    theme = localStorage.getItem('cs-theme') || 'system';
+    theme = localStorage.getItem('cs-theme');
   } catch {}
+  // In the extension (sandboxed frame, no storage) start in the theme ChatGPT itself is showing, so nothing flashes.
+  if (!THEMES.includes(theme)) theme = HOST && THEMES.includes(DATA.theme) ? DATA.theme : 'system';
   // Logged-in ChatGPT switches palettes with a dark/light class on <html>; keep it in step with the chosen theme.
   // The class can also sit on <body> or a wrapper of the thread, so every such host follows the chosen theme.
   const isThemeHost = (e) => /(^|\s)(dark|light)(\s|$)/.test(e.className) &&

@@ -50,6 +50,7 @@
   const bottom = () => scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' });
   for (const t of ['wheel', 'touchmove']) document.querySelector('main').addEventListener(t, () => { pinned = false; }, { passive: true });
   addEventListener('scroll', () => { if (pinned) bottom(); render(); });
+  new ResizeObserver(() => render()).observe(document.documentElement); // layout changes (e.g. zoom) redraw too, like ChatGPT
   bottom();
   render();
 </script>

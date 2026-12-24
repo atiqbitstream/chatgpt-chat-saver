@@ -327,21 +327,42 @@ async function captureChatGPTShare(opts = {}) {
   // ---------- share pages: get every question drawn ----------
   // ChatGPT's share page only draws the questions near the viewport; the others are empty
   // <div data-transcript-spacer> boxes of the same height. It also pins the page to the bottom, pulling any scripted
-  // scroll straight back, until the user scrolls with the wheel, touch or keys. So the pin is released the way a user
-  // would (a wheel event on the conversation), the page is walked one screen at a time, and a copy of every question
-  // is kept as it draws; the snapshot below swaps those copies in for the spacers.
+  // scroll straight back, until the user scrolls with the wheel, touch or keys. So every question is made to draw
+  // (zooming out, or else walking the page after releasing the pin the way a user would) and a copy is kept as it
+  // draws; the snapshot below swaps those copies in for the spacers.
   const drawn = new Map();
   if (kind === 'octane') {
     const ol = document.querySelector('ol[data-conversation-transcript]');
     const isSpacer = (li) => !!li.querySelector(':scope > [data-transcript-spacer]');
+    const grab = () => { for (const li of ol.children) if (li.id && !isSpacer(li)) drawn.set(li.id, li.cloneNode(true)); };
+    const missing = () => [...ol.children].some((li) => isSpacer(li) && !drawn.has(li.id));
+    const t1 = Date.now();
     if ([...ol.children].some(isSpacer)) {
+      // Fast path: zoom the page out until the whole chat fits on one screen; ChatGPT then draws every question at
+      // once (in a few frames). Only the markup is copied here, so the zoomed layout doesn't matter; the zoom is
+      // removed straight after (the overlay hides all of this).
       progress('Loading every question…');
+      const html = document.documentElement;
+      const prevZoom = html.style.getPropertyValue('zoom'), prevPrio = html.style.getPropertyPriority('zoom');
+      html.style.setProperty('zoom', String(Math.min(0.05, (innerHeight * 0.8) / Math.max(1, html.scrollHeight))), 'important');
+      try {
+        for (const end = Date.now() + 2000; Date.now() < end;) {
+          await new Promise((r) => requestAnimationFrame(r));
+          grab();
+          if (!missing()) break;
+        }
+      } finally {
+        if (prevZoom) html.style.setProperty('zoom', prevZoom, prevPrio);
+        else html.style.removeProperty('zoom');
+      }
+      log('questions drawn by zooming out', drawn.size, (Date.now() - t1) + 'ms');
+    }
+    if (missing()) {
+      // Fallback: walk the page a screen at a time (questions draw as they come near the screen).
       const sc = scrollerOf(ol);
       const view = () => (sc === document.scrollingElement || sc === document.documentElement ? innerHeight : sc.clientHeight);
       const inView = (li) => { const r = li.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; };
-      const grab = () => { for (const li of ol.children) if (li.id && !isSpacer(li)) drawn.set(li.id, li.cloneNode(true)); };
       const start = sc.scrollTop;
-      const t1 = Date.now();
       ol.dispatchEvent(new WheelEvent('wheel', { deltaY: -1, bubbles: true, cancelable: true }));
       for (let y = 0; Date.now() - t1 < 60000; y += Math.max(200, Math.round(view() * 0.8))) {
         sc.scrollTo({ top: y, behavior: 'instant' });
@@ -555,12 +576,18 @@ async function captureChatGPTShare(opts = {}) {
     };
     const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     // Wait until the messages in view have finished drawing (answers render a moment after they mount).
-    async function settleView(ms = 2500) {
-      await frames();
-      await settle(scope, { first: 120, quiet: 120, max: 1500 });
-      for (const end = Date.now() + ms; Date.now() < end; await sleep(80)) {
+    // Condition-based, not timed: done as soon as every message in view has drawn its content and nothing has
+    // changed for a couple of frames (the overlap check in the walk below catches anything that mounts later).
+    async function settleView(sc, ms = 2500) {
+      let last = null, same = 0;
+      for (const end = Date.now() + ms; Date.now() < end;) {
+        await frames();
         const bs = findBlocks(roleAttr);
-        if (bs.length && bs.every((b) => b.role === 'user' || contentSize(b.el) > 0)) return;
+        const sig = bs.map((b) => keyOf(b) + ':' + contentSize(b.el)).join('|');
+        const ready = bs.length > 0 && bs.every((b) => b.role === 'user' || contentSize(b.el) > 0);
+        if (ready && sig === last && ++same >= 2) return;
+        if (sig !== last) same = 0;
+        last = sig;
       }
     }
     if (kind === 'page') {
@@ -595,7 +622,7 @@ async function captureChatGPTShare(opts = {}) {
         const full = Math.max(160, Math.floor(sc.clientHeight * 0.6));
         const MIN = 80;
         sc.scrollTop = 0;
-        await settleView();
+        await settleView(sc);
         let prev = collect();
         merge(prev);
         let pos = sc.scrollTop, step = full, atEnd = 0;
@@ -604,7 +631,7 @@ async function captureChatGPTShare(opts = {}) {
           if (pos + sc.clientHeight >= sc.scrollHeight - 2) {
             if (++atEnd >= 2) break; // at the bottom twice in a row with nothing new appearing: done
             await settle(scope, { first: 600, quiet: 200, max: 3000 });
-            await settleView();
+            await settleView(sc);
             prev = collect();
             merge(prev);
             pos = sc.scrollTop;
@@ -613,9 +640,12 @@ async function captureChatGPTShare(opts = {}) {
           atEnd = 0;
           sc.scrollTop = pos + step;
           if (sc.scrollTop <= pos) break; // can't move further
-          await settleView();
+          const ts = performance.now();
+          await settleView(sc);
+          const tc = performance.now();
           const keys = collect();
           const touching = keys.some((k) => prev.includes(k));
+          log('step', step, 'wait', Math.round(tc - ts), 'collect', Math.round(performance.now() - tc), 'keys', keys.length, touching ? 'touching' : 'GAP');
           if (!touching && step > MIN) {
             step = Math.max(MIN, Math.floor(step / 2));
             continue;
