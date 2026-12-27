@@ -39,14 +39,21 @@ const chats = walk(dir).map((file) => {
   fs.closeSync(fd);
   const head = buf.toString('utf8');
   const isMd = /\.md$/i.test(file);
-  let title = isMd ? (head.match(/^#\s+(.+)$/m) || [])[1] : (head.match(/<title>([^<]*)<\/title>/i) || [])[1];
-  title = title ? unesc(title.trim()) : path.basename(file).replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ');
+  // The file name is the label (you may have renamed it); the chat's own title is shown too when it differs.
+  // When both say the same words, the chat title wins for its nicer capitalisation ("GPU", not "gpu").
+  let chatTitle = isMd ? (head.match(/^#\s+(.+)$/m) || [])[1] : (head.match(/<title>([^<]*)<\/title>/i) || [])[1];
+  chatTitle = chatTitle ? unesc(chatTitle.trim()) : '';
+  const fromName = path.basename(file).replace(/\.[^.]+$/, '').replace(/[-_\s]+/g, ' ').trim();
+  const words = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const same = chatTitle && words(chatTitle) === words(fromName);
+  const title = same ? chatTitle : fromName.charAt(0).toUpperCase() + fromName.slice(1);
+  const note = chatTitle && !same ? chatTitle : '';
   const captured = (fs.readFileSync(file, 'utf8').match(/"capturedAt"\s*:\s*"([^"]+)"/) || [])[1];
   const date = new Date(captured || stat.mtime);
-  return { href: path.relative(dir, file).split(path.sep).map(encodeURIComponent).join('/'), title, date, size: stat.size, kind: isMd ? 'Markdown' : 'HTML' };
+  return { href: path.relative(dir, file).split(path.sep).map(encodeURIComponent).join('/'), title, note, date, size: stat.size, kind: isMd ? 'Markdown' : 'HTML' };
 }).sort((a, b) => b.date - a.date);
 
-const rows = chats.map((c) => `<li><a href="${esc(c.href)}"><span class="t">${esc(c.title)}</span><span class="m">${c.date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} · ${kb(c.size)}${c.kind === 'Markdown' ? ' · Markdown' : ''}</span></a></li>`).join('\n');
+const rows = chats.map((c) => `<li><a href="${esc(c.href)}"><span class="t">${esc(c.title)}${c.note ? `<small>${esc(c.note)}</small>` : ''}</span><span class="m">${c.date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} · ${kb(c.size)}${c.kind === 'Markdown' ? ' · Markdown' : ''}</span></a></li>`).join('\n');
 
 const html = `<!DOCTYPE html>
 <html lang="en">
@@ -70,6 +77,7 @@ ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 a{display:flex;justify-content:space-between;gap:16px;align-items:baseline;padding:14px 18px;border-radius:14px;background:var(--card);color:inherit;text-decoration:none}
 a:hover,a:focus-visible{background:var(--hov)}
 .t{font-weight:500;overflow-wrap:anywhere}
+.t small{display:block;font-weight:400;font-size:13px;color:var(--mut)}
 .m{color:var(--mut);font-size:13px;white-space:nowrap}
 @media (max-width:560px){a{flex-direction:column;gap:2px}}
 #none{display:none;color:var(--mut);text-align:center;padding:24px}
